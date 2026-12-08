@@ -138,14 +138,33 @@ async function onlineV1(cfg: Cfg) {
       states[k] = { created: c, state: r.state, lat: r.lat ?? null, lng: r.lng ?? null, order: r.active_order ?? null };
     }
   }
-  for (const k of Object.keys(states)) if (states[k].created < now - 24 * 3600) delete states[k];
-  const list = Object.entries(states).filter(([, v]) => v.state && v.state !== "inactive").map(([k, v]) => ({
+  for (const k of Object.keys(states)) if (!k.startsWith("__") && states[k].created < now - 24 * 3600) delete states[k];
+  // Preise der laufenden Aufträge (getFleetOrders), höchstens alle 15 Sekunden abfragen
+  const prices: Record<string, any> = { ...(states.__prices || {}) };
+  const activeRefs = Object.entries(states).filter(([k, v]) => !k.startsWith("__") && v.state !== "inactive" && v.order?.order_reference).map(([, v]) => v.order.order_reference);
+  const missing = activeRefs.some((r) => !prices[r] || prices[r].amount == null);
+  if (activeRefs.length && (missing && now - (states.__prices_at || 0) >= 15)) {
+    try {
+      for (let offset = 0, page = 0; page < 5; page++) {
+        const d = await boltV1(cfg, "getFleetOrders", { company_id: cfg.company_id, company_ids: [cfg.company_id], limit: 1000, offset, start_ts: now - 3 * 3600, end_ts: now });
+        const rows = pickList(d, "orders");
+        for (const o of rows) if (o.order_reference) prices[o.order_reference] = { amount: o.order_price?.ride_price ?? null, currency: "EUR", status: o.order_status ?? null };
+        offset += rows.length;
+        if (rows.length < 1000) break;
+      }
+    } catch (e) { console.error("prices", (e as Error).message); }
+    states.__prices_at = now;
+  }
+  for (const r of Object.keys(prices)) if (!activeRefs.includes(r)) delete prices[r];
+  states.__prices = prices;
+  const list = Object.entries(states).filter(([k, v]) => !k.startsWith("__") && v.state && v.state !== "inactive").map(([k, v]) => ({
     uuid: k,
     current_state: { code: V1_STATE[v.state] || v.state, changed_at: new Date(v.created * 1000).toISOString() },
     current_location: v.lat != null ? { lat: v.lat, lng: v.lng } : null,
     current_order: v.order && (v.order.pickup_address || v.order.destination_address || v.order.order_reference) ? {
       order_reference: v.order.order_reference ?? String(v.order.order_id ?? ""),
       state: v.state === "busy" ? "v1_busy" : "v1_has_order",
+      price: v.order.order_reference && prices[v.order.order_reference]?.amount != null ? { amount: prices[v.order.order_reference].amount, currency: "EUR" } : null,
       stops: [
         { type: "pickup", address: v.order.pickup_address ?? null },
         ...(v.order.destination_address ? [{ type: "dropoff", address: v.order.destination_address }] : []),

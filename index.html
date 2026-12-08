@@ -929,7 +929,7 @@ async function boltLive(box, onData) {
         if (onData) try { onData(list); } catch {}
         box.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h3 style="margin:0">🟢 Bolt live</h3><span class="s">${list.length} online · ${busy} im Auftrag · ${new Date().toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span></div>
           ${list.length ? list.map(x => { const st = x.order?.stops || []; const dr = st.filter(s => s.type === 'dropoff').pop(), pk = st.find(s => s.type === 'pickup');
-            return `<div class="line" style="align-items:flex-start"><span><b>${esc(byU[x.uuid] || x.name)}</b> · ${esc(x.order ? 'im Auftrag' : (lbl[x.state] || x.state || ''))}${x.order ? `<br><span class="s">${pk?.address ? 'von ' + esc(pk.address) + '<br>' : ''}→ <b style="color:var(--ink)">${esc(dr?.address || 'Ziel noch unbekannt')}</b></span>` : ''}</span></div>`; }).join('') : '<div class="s" style="margin-top:8px">Gerade ist niemand online.</div>'}</div>`;
+            return `<div class="line" style="align-items:flex-start"><span><b>${esc(byU[x.uuid] || x.name)}</b> · ${esc(x.order ? 'im Auftrag' : (lbl[x.state] || x.state || ''))}${x.order ? `<br><span class="s">${pk?.address ? 'von ' + esc(pk.address) + '<br>' : ''}→ <b style="color:var(--ink)">${esc(dr?.address || 'Ziel noch unbekannt')}</b>${x.order.price?.amount != null ? ` · <b style="color:var(--grn)">${esc(money(Number(x.order.price.amount)))}</b>` : ''}</span>` : ''}</span></div>`; }).join('') : '<div class="s" style="margin-top:8px">Gerade ist niemand online.</div>'}</div>`;
       } catch (err) { if (box.isConnected && !box.innerHTML) box.innerHTML = `<div class="card s">Bolt live: ${esc(errMsg(err))}</div>`; }
     }
     if (box.isConnected) S.liveTimer = setTimeout(tick, 5000);
@@ -973,7 +973,7 @@ async function viewBolt(sbd) {
         const x = by[el.dataset.live];
         if (!x) { el.innerHTML = '⚪ offline'; return; }
         const dr = (x.order?.stops || []).filter(s => s.type === 'dropoff').pop();
-        el.innerHTML = x.order ? `🚕 im Auftrag → <b style="color:var(--ink)">${esc(dr?.address || 'Ziel noch unbekannt')}</b>` : `🟢 ${x.state === 'on_break' ? 'Pause' : 'online, wartet'}`;
+        el.innerHTML = x.order ? `🚕 im Auftrag → <b style="color:var(--ink)">${esc(dr?.address || 'Ziel noch unbekannt')}</b>${x.order.price?.amount != null ? ` · <b style="color:var(--grn)">${esc(money(Number(x.order.price.amount)))}</b>` : ''}` : `🟢 ${x.state === 'on_break' ? 'Pause' : 'online, wartet'}`;
       });
     });
     const unlinked = act.filter(d => !d.bolt_driver_uuid).length;
