@@ -6,7 +6,9 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const BOLT_TOKEN_URL = "https://oidc.bolt.eu/token";
 const BOLT_API = "https://node.bolt.eu/fleet-integration-gateway-v2/fleetIntegration/v2";
 const BOLT_API_V1 = "https://node.bolt.eu/fleet-integration-gateway/fleetIntegration/v1";
-const ONLINE_CACHE_MS = 2500;
+const ONLINE_CACHE_MS = 3500;
+const NAMES_TTL_MS = 30 * 60 * 1000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -30,6 +32,7 @@ type Cfg = {
   client_id: string | null; client_secret: string | null; company_id: number | null; company_name: string | null;
   access_token: string | null; token_expires_at: string | null; online_cache: any; online_cached_at: string | null;
   api_version?: string | null; v1_states?: Record<string, any> | null; v1_until?: number | null;
+  names_cache?: any[] | null; names_at?: string | null;
 };
 async function getCfg(): Promise<Cfg> {
   const { data, error } = await admin.rpc("bolt_cfg_get");
@@ -63,14 +66,17 @@ async function token(cfg: Cfg, force = false) {
   return t.token;
 }
 
-async function bolt(cfg: Cfg, path: string, body?: Record<string, unknown>, retried = false): Promise<any> {
+async function bolt(cfg: Cfg, path: string, body?: Record<string, unknown>, retried = false, tries = 0): Promise<any> {
   const tk = await token(cfg, retried);
   const r = await fetch(`${BOLT_API}/${path}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${tk}`, "Content-Type": "application/json", Accept: "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (r.status === 429) throw new BoltError("rate_limit", "Bolt: zu viele Anfragen");
+  if (r.status === 429) {
+    if (tries < 2) { await sleep(1500 * (tries + 1)); return bolt(cfg, path, body, retried, tries + 1); }
+    throw new BoltError("rate_limit", "Bolt: zu viele Anfragen – bitte kurz warten");
+  }
   const t = await r.text();
   let j: any = null; try { j = JSON.parse(t); } catch { /* */ }
   if ((r.status === 401 || j?.code === 498811 || j?.code === 503) && !retried) return bolt(cfg, path, body, true);
@@ -81,14 +87,17 @@ async function bolt(cfg: Cfg, path: string, body?: Record<string, unknown>, retr
 }
 
 // Alte Schnittstelle (v1) – für Schlüssel, die nur dafür freigeschaltet sind
-async function boltV1(cfg: Cfg, path: string, body?: Record<string, unknown>, retried = false): Promise<any> {
+async function boltV1(cfg: Cfg, path: string, body?: Record<string, unknown>, retried = false, tries = 0): Promise<any> {
   const tk = await token(cfg, retried);
   const r = await fetch(`${BOLT_API_V1}/${path}`, {
     method: body ? "POST" : "GET",
     headers: { Authorization: `Bearer ${tk}`, "Content-Type": "application/json", Accept: "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (r.status === 429) throw new BoltError("rate_limit", "Bolt: zu viele Anfragen");
+  if (r.status === 429) {
+    if (tries < 2) { await sleep(1500 * (tries + 1)); return boltV1(cfg, path, body, retried, tries + 1); }
+    throw new BoltError("rate_limit", "Bolt: zu viele Anfragen – bitte kurz warten");
+  }
   const t = await r.text();
   let j: any = null; try { j = JSON.parse(t); } catch { /* */ }
   if ((r.status === 401 || j?.code === 503) && !retried) return boltV1(cfg, path, body, true);
@@ -190,22 +199,21 @@ const fold = (s: unknown) => String(s ?? "").toLocaleUpperCase("tr").normalize("
   .replace(/İ/g, "I").replace(/[^A-Z ]/g, " ").replace(/\s+/g, " ").trim();
 const nameKey = (s: unknown) => fold(s).split(" ").filter(Boolean).sort().join(" ");
 
-async function boltDriverList(cfg: Cfg) {
+// Fahrerverzeichnis von Bolt, 30 Minuten zwischengespeichert (schont das Bolt-Anfragelimit)
+async function boltDriverList(cfg: Cfg, maxAgeMs = NAMES_TTL_MS) {
+  const age = cfg.names_at ? Date.now() - new Date(cfg.names_at).getTime() : Infinity;
+  if (Array.isArray(cfg.names_cache) && cfg.names_cache.length && age < maxAgeMs) return cfg.names_cache;
   const out: any[] = [];
   if (cfg.api_version === "v1") {
-    // v1: getDrivers erlaubt max. 31 Tage pro Abfrage → 12 Monatsfenster zusammenführen
+    // v1: max. 31 Tage pro Abfrage → aktive Fahrer der letzten 30 Tage + Namen aus den Aufträgen
     const now = Math.floor(Date.now() / 1000);
     const seen = new Set<string>();
-    for (let w = 0; w < 12; w++) {
-      const end = now - w * 30 * 86400, start = end - 30 * 86400;
-      for (let offset = 0; offset < 5000; offset += 1000) {
-        const d = await boltV1(cfg, "getDrivers", { company_id: cfg.company_id, limit: 1000, offset, start_ts: start, end_ts: end });
-        const rows = pickList(d, "drivers", "rows");
-        for (const r of rows) { const u = r.driver_uuid ?? r.uuid; if (u && !seen.has(u)) { seen.add(u); out.push(r); } }
-        if (rows.length < 1000) break;
-      }
+    for (let offset = 0; offset < 5000; offset += 1000) {
+      const d = await boltV1(cfg, "getDrivers", { company_id: cfg.company_id, limit: 1000, offset, start_ts: now - 30 * 86400, end_ts: now });
+      const rows = pickList(d, "drivers", "rows");
+      for (const r of rows) { const u = r.driver_uuid ?? r.uuid; if (u && !seen.has(u)) { seen.add(u); out.push(r); } }
+      if (rows.length < 1000) break;
     }
-    // Fahrer, die nur in Aufträgen vorkommen (z. B. nicht im Zeitraum registriert)
     try {
       for (const [u, n] of Object.entries(await namesFromOrders(cfg, 30))) if (!seen.has(u)) { seen.add(u); out.push({ driver_uuid: u, display_name: n }); }
     } catch (e) { console.error("orders names", (e as Error).message); }
@@ -217,12 +225,16 @@ async function boltDriverList(cfg: Cfg) {
       if (rows.length < 1000) break;
     }
   }
-  return out.map((x: any) => ({
+  const list = out.map((x: any) => ({
     uuid: x.uuid ?? x.driver_uuid,
     name: x.display_name || [x.first_name, x.last_name].filter(Boolean).join(" "),
     first_name: x.first_name ?? null, last_name: x.last_name ?? null,
     phone: x.phone ?? null, email: x.email ?? null, status: x.status ?? x.state ?? null,
   })).filter((x: any) => x.uuid);
+  const at = new Date().toISOString();
+  await setCfg({ names_cache: list, names_at: at });
+  cfg.names_cache = list; cfg.names_at = at;
+  return list;
 }
 
 // Namen aus den Aufträgen der letzten Tage (v1: getFleetOrders enthält driver_uuid + driver_name)
@@ -306,7 +318,7 @@ async function handle(req: Request, a: string, p: any) {
         }
         await setCfg({
           client_id: cid, client_secret: secret, access_token: cfg.access_token, token_expires_at: cfg.token_expires_at,
-          company_id: cid1, company_name: name || `Firma ${cid1}`, api_version: "v1", online_cache: null, online_cached_at: null, v1_states: null, v1_until: null,
+          company_id: cid1, company_name: name || `Firma ${cid1}`, api_version: "v1", online_cache: null, online_cached_at: null, v1_states: null, v1_until: null, names_cache: null, names_at: null,
         });
         return { ok: true, company_id: cid1, company_name: name, api_version: "v1" };
       }
@@ -316,7 +328,7 @@ async function handle(req: Request, a: string, p: any) {
       if (!c) throw new BoltError("no_company", "Dieser Zugang hat keine Firma bei Bolt");
       await setCfg({
         client_id: cid, client_secret: secret, access_token: t.token, token_expires_at: t.expires,
-        company_id: c.company_id, company_name: c.legal_name || `Firma ${c.company_id}`, api_version: "v2", online_cache: null, online_cached_at: null,
+        company_id: c.company_id, company_name: c.legal_name || `Firma ${c.company_id}`, api_version: "v2", online_cache: null, online_cached_at: null, names_cache: null, names_at: null,
       });
       return { ok: true, company_id: c.company_id, company_name: c.legal_name, api_version: "v2", companies: comps.map((x: any) => ({ id: x.company_id, name: x.legal_name, city: x.city_name, status: x.status_code })) };
     }
@@ -330,7 +342,7 @@ async function handle(req: Request, a: string, p: any) {
       await requireAdmin(req);
       const cfg = await getCfg();
       if (!cfg.company_id) throw new BoltError("not_configured", "Bolt-Zugang ist noch nicht eingerichtet");
-      const bl = await boltDriverList(cfg);
+      const bl = await boltDriverList(cfg, 5 * 60 * 1000);
       const { data: local, error } = await admin.from("drivers").select("id,name,phone,email,bolt_driver_uuid");
       if (error) throw error;
       const taken = new Set(local.filter((d: any) => d.bolt_driver_uuid).map((d: any) => d.bolt_driver_uuid));
@@ -366,10 +378,7 @@ async function handle(req: Request, a: string, p: any) {
       if (!cfg.company_id) throw new BoltError("not_configured", "Bolt-Zugang ist noch nicht eingerichtet");
       const { list } = await onlineDrivers(cfg) as any;
       const names: Record<string, string> = {};
-      try {
-        if (cfg.api_version === "v1") Object.assign(names, await namesFromOrders(cfg, 14));
-        else for (const b of await boltDriverList(cfg)) names[b.uuid] = b.name;
-      } catch (e) { console.error("names", (e as Error).message); }
+      try { for (const b of await boltDriverList(cfg)) names[b.uuid] = b.name; } catch (e) { console.error("names", (e as Error).message); }
       const { data: loc } = await admin.from("drivers").select("name,bolt_driver_uuid").not("bolt_driver_uuid", "is", null);
       for (const l of loc || []) names[l.bolt_driver_uuid] = l.name;
       return {
