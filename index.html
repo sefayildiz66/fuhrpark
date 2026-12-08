@@ -911,7 +911,7 @@ async function boltDriverList(force) {
   return S.boltDrivers;
 }
 // Live-Liste: lädt sich selbst und aktualisiert alle 5 Sekunden, solange sie sichtbar ist
-async function boltLive(box) {
+async function boltLive(box, onData) {
   if (!box) return;
   clearTimeout(S.liveTimer);
   if (S.boltOn === undefined) { const { data } = await sb.rpc('bolt_status'); S.boltOn = !!data?.configured; }
@@ -926,6 +926,7 @@ async function boltLive(box) {
         const byU = Object.fromEntries(S.drivers.filter(d => d.bolt_driver_uuid).map(d => [d.bolt_driver_uuid, d.name]));
         const list = (r.drivers || []).slice().sort((a, b) => (b.order ? 1 : 0) - (a.order ? 1 : 0) || String(byU[a.uuid] || a.name).localeCompare(String(byU[b.uuid] || b.name), 'tr'));
         const busy = list.filter(x => x.order).length;
+        if (onData) try { onData(list); } catch {}
         box.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h3 style="margin:0">🟢 Bolt live</h3><span class="s">${list.length} online · ${busy} im Auftrag · ${new Date().toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span></div>
           ${list.length ? list.map(x => { const st = x.order?.stops || []; const dr = st.filter(s => s.type === 'dropoff').pop(), pk = st.find(s => s.type === 'pickup');
             return `<div class="line" style="align-items:flex-start"><span><b>${esc(byU[x.uuid] || x.name)}</b> · ${esc(x.order ? 'im Auftrag' : (lbl[x.state] || x.state || ''))}${x.order ? `<br><span class="s">${pk?.address ? 'von ' + esc(pk.address) + '<br>' : ''}→ <b style="color:var(--ink)">${esc(dr?.address || 'Ziel noch unbekannt')}</b></span>` : ''}</span></div>`; }).join('') : '<div class="s" style="margin-top:8px">Gerade ist niemand online.</div>'}</div>`;
@@ -941,7 +942,7 @@ async function viewBolt(sbd) {
   const pinSet = new Set(pins || []);
   const act = S.drivers.filter(d => d.active);
   const ok = act.filter(d => d.bolt_driver_uuid && pinSet.has(d.id)).length;
-  sbd.innerHTML = `<div id="bres"></div><div class="card"><h3>Bolt-Zugang</h3>
+  sbd.innerHTML = `<div class="card"><h3>Bolt-Zugang</h3>
       ${st?.configured ? `<div class="s" style="margin-bottom:10px">✅ Verbunden mit <b>${esc(st.company_name || 'Firma ' + st.company_id)}</b><br>Client-ID: ${esc(st.client_id)}${st.api_version === 'v1' ? '<br>Schnittstelle: ältere Bolt-API (v1) – Ziel erscheint nach der Annahme' : ''}</div>` : '<div class="s" style="margin-bottom:10px">Noch nicht eingerichtet. Client-ID und Secret findest du im Bolt Fleet-Portal unter Einstellungen → API.</div>'}
       <form id="bcf" autocomplete="off">
         <label class="f">Client-ID<input name="cid" value="${esc(st?.client_id || '')}" autocapitalize="off" spellcheck="false"></label>
@@ -952,8 +953,8 @@ async function viewBolt(sbd) {
       <div class="row"><input class="inp" readonly value="${ZIEL_URL}" style="flex:1"><button class="btn" id="bcp">Kopieren</button></div></div>
     <div class="card"><h3>Fahrer (${ok} von ${act.length} bereit)</h3>
       <div class="s" style="margin-bottom:10px">Jeder Fahrer braucht eine PIN und die Verknüpfung mit seinem Bolt-Konto. Tippe auf einen Fahrer zum Einstellen.</div>
-      <div id="bmres" class="s" style="margin-bottom:10px"></div>
-      ${act.sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(d => `<button class="item" data-bdrv="${d.id}"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="t">${esc(d.name)}</span><span class="s" style="white-space:nowrap">${d.bolt_driver_uuid ? '🔗 Bolt' : '– Bolt'} · ${pinSet.has(d.id) ? '🔑 PIN' : '– PIN'}</span></div></button>`).join('')}</div>`;
+      <div id="bmres" class="s" style="margin-bottom:10px"></div><div id="bres"></div>
+      ${act.sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(d => `<button class="item" data-bdrv="${d.id}"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="t">${esc(d.name)}</span><span class="s" style="white-space:nowrap">${d.bolt_driver_uuid ? '🔗 Bolt' : '– Bolt'} · ${pinSet.has(d.id) ? '🔑 PIN' : '– PIN'}</span></div>${d.bolt_driver_uuid ? `<div class="s" data-live="${d.bolt_driver_uuid}"></div>` : ''}</button>`).join('')}</div>`;
   $('#bcp').onclick = () => { navigator.clipboard?.writeText(ZIEL_URL).then(() => toast('Link kopiert'), () => toast(ZIEL_URL)); };
   $('#bcf').onsubmit = async e => {
     e.preventDefault(); const f = e.target, btn = f.querySelector('button');
@@ -966,7 +967,15 @@ async function viewBolt(sbd) {
     } catch (err) { btn.disabled = false; btn.textContent = 'Speichern & testen'; $('#berr').textContent = '⚠️ ' + errMsg(err); }
   };
   if (st?.configured) {
-    boltLive($('#bres'));
+    boltLive($('#bres'), list => {
+      const by = Object.fromEntries(list.map(x => [x.uuid, x]));
+      $$('[data-live]', sbd).forEach(el => {
+        const x = by[el.dataset.live];
+        if (!x) { el.innerHTML = '⚪ offline'; return; }
+        const dr = (x.order?.stops || []).filter(s => s.type === 'dropoff').pop();
+        el.innerHTML = x.order ? `🚕 im Auftrag → <b style="color:var(--ink)">${esc(dr?.address || 'Ziel noch unbekannt')}</b>` : `🟢 ${x.state === 'on_break' ? 'Pause' : 'online, wartet'}`;
+      });
+    });
     const unlinked = act.filter(d => !d.bolt_driver_uuid).length;
     const mr = $('#bmres');
     const runMatch = async () => {
