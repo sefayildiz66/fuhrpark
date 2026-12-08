@@ -942,7 +942,7 @@ async function viewBolt(sbd) {
   const pinSet = new Set(pins || []);
   const act = S.drivers.filter(d => d.active);
   const ok = act.filter(d => d.bolt_driver_uuid && pinSet.has(d.id)).length;
-  sbd.innerHTML = `<div class="card"><h3>Bolt-Zugang</h3>
+  sbd.innerHTML = `<div id="bres"></div><div class="card"><h3>Bolt-Zugang</h3>
       ${st?.configured ? `<div class="s" style="margin-bottom:10px">✅ Verbunden mit <b>${esc(st.company_name || 'Firma ' + st.company_id)}</b><br>Client-ID: ${esc(st.client_id)}${st.api_version === 'v1' ? '<br>Schnittstelle: ältere Bolt-API (v1) – Ziel erscheint nach der Annahme' : ''}</div>` : '<div class="s" style="margin-bottom:10px">Noch nicht eingerichtet. Client-ID und Secret findest du im Bolt Fleet-Portal unter Einstellungen → API.</div>'}
       <form id="bcf" autocomplete="off">
         <label class="f">Client-ID<input name="cid" value="${esc(st?.client_id || '')}" autocapitalize="off" spellcheck="false"></label>
@@ -953,7 +953,7 @@ async function viewBolt(sbd) {
       <div class="row"><input class="inp" readonly value="${ZIEL_URL}" style="flex:1"><button class="btn" id="bcp">Kopieren</button></div></div>
     <div class="card"><h3>Fahrer (${ok} von ${act.length} bereit)</h3>
       <div class="s" style="margin-bottom:10px">Jeder Fahrer braucht eine PIN und die Verknüpfung mit seinem Bolt-Konto. Tippe auf einen Fahrer zum Einstellen.</div>
-      <div id="bmres" class="s" style="margin-bottom:10px"></div><div id="bres"></div>
+      <div id="bmres" class="s" style="margin-bottom:10px"></div>
       ${act.sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(d => `<button class="item" data-bdrv="${d.id}"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="t">${esc(d.name)}</span><span class="s" style="white-space:nowrap">${d.bolt_driver_uuid ? '🔗 Bolt' : '– Bolt'} · ${pinSet.has(d.id) ? '🔑 PIN' : '– PIN'}</span></div>${d.bolt_driver_uuid ? `<div class="s" data-live="${d.bolt_driver_uuid}"></div>` : ''}</button>`).join('')}</div>`;
   $('#bcp').onclick = () => { navigator.clipboard?.writeText(ZIEL_URL).then(() => toast('Link kopiert'), () => toast(ZIEL_URL)); };
   $('#bcf').onsubmit = async e => {
