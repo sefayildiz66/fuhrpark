@@ -838,7 +838,7 @@ async function assignForm(a, pre = {}, switchMode = false) {
 
 // ---------- Stammdaten ----------
 async function viewStamm(m) {
-  const tabs = [['fahrer', 'Fahrer'], ['autos', 'Fahrzeuge'], ['firma', 'Firma & Erinnerung']];
+  const tabs = [['fahrer', 'Fahrer'], ['autos', 'Fahrzeuge'], ['bolt', 'Bolt-Ziel'], ['firma', 'Firma & Erinnerung']];
   m.innerHTML = `<h2>Stammdaten</h2><div class="chips" id="st">${tabs.map(([k, l]) => `<button class="chip ${S.stammTab === k ? 'on' : ''}" data-s="${k}">${l}</button>`).join('')}</div><div id="sbody"></div>`;
   $('#st').onclick = e => { const b = e.target.closest('[data-s]'); if (b) { S.stammTab = b.dataset.s; viewStamm(m); } };
   const sbd = $('#sbody');
@@ -872,6 +872,8 @@ async function viewStamm(m) {
     sbd.innerHTML = `<button class="btn pri" id="vnew" style="margin-bottom:10px">+ Fahrzeug anlegen</button>` + (S.vehicles.length ? S.vehicles.map(v => `<button class="item" data-veh="${v.id}" style="${v.active ? '' : 'opacity:.55'}"><div class="t">${esc(v.plate)}${v.active ? '' : ' (inaktiv)'}</div><div class="s">${esc([v.model, v.notes].filter(Boolean).join(' · '))}</div></button>`).join('') : '<div class="card empty">Noch keine Fahrzeuge</div>');
     $('#vnew').onclick = () => vehicleForm(null);
     $$('[data-veh]', sbd).forEach(b => b.onclick = () => vehicleForm(S.vehicles.find(v => v.id === b.dataset.veh)));
+  } else if (S.stammTab === 'bolt') {
+    await viewBolt(sbd);
   } else {
     const st = S.settings;
     const { data: { user } } = await sb.auth.getUser();
@@ -894,6 +896,100 @@ async function viewStamm(m) {
     pushCard($('#pushBox'));
   }
 }
+// ---------- Bolt-Ziel ----------
+const ZIEL_URL = 'https://sefayildiz66.github.io/fuhrpark/ziel/';
+async function boltFn(action, body = {}) {
+  const { data, error } = await sb.functions.invoke('bolt-ziel', { body: { action, ...body } });
+  if (error) throw error;
+  if (data && data.error) throw new Error(data.message || data.error);
+  return data;
+}
+async function boltDriverList(force) {
+  if (!S.boltDrivers || force) S.boltDrivers = (await boltFn('admin_drivers')).drivers || [];
+  return S.boltDrivers;
+}
+async function viewBolt(sbd) {
+  const [{ data: st }, { data: pins }] = await Promise.all([sb.rpc('bolt_status'), sb.rpc('drivers_with_pin')]);
+  const pinSet = new Set(pins || []);
+  const act = S.drivers.filter(d => d.active);
+  const ok = act.filter(d => d.bolt_driver_uuid && pinSet.has(d.id)).length;
+  sbd.innerHTML = `<div class="card"><h3>Bolt-Zugang</h3>
+      ${st?.configured ? `<div class="s" style="margin-bottom:10px">✅ Verbunden mit <b>${esc(st.company_name || 'Firma ' + st.company_id)}</b><br>Client-ID: ${esc(st.client_id)}</div>` : '<div class="s" style="margin-bottom:10px">Noch nicht eingerichtet. Client-ID und Secret findest du im Bolt Fleet-Portal unter Einstellungen → API.</div>'}
+      <form id="bcf" autocomplete="off">
+        <label class="f">Client-ID<input name="cid" value="${esc(st?.client_id || '')}" autocapitalize="off" spellcheck="false"></label>
+        <label class="f">Client-Secret<input name="sec" type="password" placeholder="${st?.configured ? 'gespeichert – nur zum Ändern ausfüllen' : ''}" autocapitalize="off" spellcheck="false"></label>
+        <button class="btn pri block" type="submit">Speichern &amp; testen</button></form></div>
+    <div class="card"><h3>Fahrer-App</h3>
+      <div class="s" style="margin-bottom:10px">Die Fahrer öffnen diesen Link am Handy, tippen auf Teilen → „Zum Home-Bildschirm“ und melden sich mit ihrer PIN an.</div>
+      <div class="row"><input class="inp" readonly value="${ZIEL_URL}" style="flex:1"><button class="btn" id="bcp">Kopieren</button></div></div>
+    <div class="card"><h3>Fahrer (${ok} von ${act.length} bereit)</h3>
+      <div class="s" style="margin-bottom:10px">Jeder Fahrer braucht eine PIN und die Verknüpfung mit seinem Bolt-Konto. Tippe auf einen Fahrer zum Einstellen.</div>
+      <div class="row" style="margin-bottom:10px"><button class="btn pri" id="bmatch" ${st?.configured ? '' : 'disabled'}>Automatisch mit Bolt abgleichen</button><button class="btn" id="bon" ${st?.configured ? '' : 'disabled'}>Wer ist gerade online?</button></div>
+      <div id="bres"></div>
+      ${act.sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(d => `<button class="item" data-bdrv="${d.id}"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="t">${esc(d.name)}</span><span class="s" style="white-space:nowrap">${d.bolt_driver_uuid ? '🔗 Bolt' : '– Bolt'} · ${pinSet.has(d.id) ? '🔑 PIN' : '– PIN'}</span></div></button>`).join('')}</div>`;
+  $('#bcp').onclick = () => { navigator.clipboard?.writeText(ZIEL_URL).then(() => toast('Link kopiert'), () => toast(ZIEL_URL)); };
+  $('#bcf').onsubmit = async e => {
+    e.preventDefault(); const f = e.target, btn = f.querySelector('button');
+    const cid = f.cid.value.trim(), sec = f.sec.value.trim();
+    if (!cid || !sec) return toast('Client-ID und Secret ausfüllen');
+    btn.disabled = true; btn.textContent = 'Prüfe bei Bolt…';
+    try {
+      const r = await boltFn('admin_config', { client_id: cid, client_secret: sec });
+      toast('Verbunden: ' + (r.company_name || r.company_id)); S.boltDrivers = null; viewBolt(sbd);
+    } catch (err) { btn.disabled = false; btn.textContent = 'Speichern & testen'; toast(errMsg(err)); }
+  };
+  $('#bmatch').onclick = async e => {
+    const b = e.target; b.disabled = true; b.textContent = 'Gleiche ab…';
+    try {
+      const r = await boltFn('admin_match');
+      await loadBase(); S.boltDrivers = null;
+      await viewBolt(sbd);
+      $('#bres').innerHTML = `<div class="card" style="background:#eefbf3">${r.linked ? `${r.linked} Fahrer verknüpft (über Telefon, E-Mail oder Namen):<br>` + r.results.map(x => `• ${esc(x.driver)} → ${esc(x.bolt)} <span class="s">(${esc(x.how)})</span>`).join('<br>') : 'Keine neuen eindeutigen Treffer.'}<div class="s" style="margin-top:6px">${r.bolt_total} Fahrer bei Bolt. Die übrigen bitte einzeln zuordnen.</div></div>`;
+    } catch (err) { b.disabled = false; b.textContent = 'Automatisch mit Bolt abgleichen'; toast(errMsg(err)); }
+  };
+  $('#bon').onclick = async e => {
+    const b = e.target; b.disabled = true;
+    try {
+      const r = await boltFn('admin_online');
+      const byU = Object.fromEntries(S.drivers.filter(d => d.bolt_driver_uuid).map(d => [d.bolt_driver_uuid, d.name]));
+      const lbl = { waiting: 'wartet', on_ride: 'im Auftrag', on_break: 'Pause' };
+      $('#bres').innerHTML = `<div class="card">${r.drivers.length ? r.drivers.map(x => { const dr = (x.order?.stops || []).filter(s => s.type === 'dropoff').pop(); return `<div class="line"><span><b>${esc(byU[x.uuid] || x.name)}</b> · ${esc(lbl[x.state] || x.state || '')}${dr ? `<br><span class="s">→ ${esc(dr.address || 'Ziel ohne Adresse')}</span>` : ''}</span></div>`; }).join('') : 'Gerade ist niemand online.'}</div>`;
+    } catch (err) { toast(errMsg(err)); }
+    b.disabled = false;
+  };
+  $$('[data-bdrv]', sbd).forEach(b => b.onclick = () => zielForm(drv(b.dataset.bdrv), pinSet.has(b.dataset.bdrv), () => viewBolt(sbd)));
+}
+async function zielForm(d, hasPin, after) {
+  const body = openModal(d.name + ' – Bolt-Ziel', `<div class="s" style="margin-bottom:12px">Mit PIN und Bolt-Verknüpfung sieht der Fahrer in der Ziel-App das Ziel seines aktuellen Bolt-Auftrags.</div>
+    <form id="zpf" autocomplete="off"><label class="f">PIN (4–6 Ziffern) ${hasPin ? '– ist gesetzt' : '– noch keine'}<input name="pin" inputmode="numeric" pattern="[0-9]{4,6}" placeholder="${hasPin ? 'neue PIN zum Ändern' : 'z. B. 4821'}"></label>
+      <div class="row"><button class="btn pri" type="submit">PIN speichern</button>${hasPin ? '<button class="btn red" type="button" id="zpdel">PIN löschen</button>' : ''}</div></form>
+    <h3 style="margin-top:18px">Bolt-Konto</h3><div id="zbx"><div class="s">Lade Bolt-Fahrer…</div></div>`);
+  $('#zpf', body).onsubmit = async e => {
+    e.preventDefault(); const p = e.target.pin.value.trim();
+    if (!/^[0-9]{4,6}$/.test(p)) return toast('PIN muss 4–6 Ziffern haben');
+    const r = await sb.rpc('set_driver_pin', { p_driver: d.id, p_pin: p }); if (r.error) return toast(errMsg(r.error));
+    toast('PIN gespeichert'); closeModal(); after && after();
+  };
+  const pdel = $('#zpdel', body); if (pdel) pdel.onclick = async () => {
+    if (!confirm('PIN löschen? Der Fahrer kann sich dann nicht mehr anmelden.')) return;
+    const r = await sb.rpc('set_driver_pin', { p_driver: d.id, p_pin: '' }); if (r.error) return toast(errMsg(r.error));
+    toast('PIN gelöscht'); closeModal(); after && after();
+  };
+  const box = $('#zbx', body);
+  try {
+    const list = await boltDriverList();
+    const used = new Set(S.drivers.filter(x => x.id !== d.id && x.bolt_driver_uuid).map(x => x.bolt_driver_uuid));
+    const opts = list.filter(x => !used.has(x.uuid) || x.uuid === d.bolt_driver_uuid).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+    box.innerHTML = `<label class="f">Bolt-Fahrer<select id="zsel"><option value="">– nicht verknüpft –</option>${opts.map(x => `<option value="${x.uuid}" ${x.uuid === d.bolt_driver_uuid ? 'selected' : ''}>${esc(x.name)}${x.phone ? ' · ' + esc(x.phone) : ''}</option>`).join('')}</select></label>
+      <button class="btn pri block" id="zsave">Verknüpfung speichern</button>`;
+    $('#zsave', body).onclick = async () => {
+      const v = $('#zsel', body).value || null;
+      const r = await sb.from('drivers').update({ bolt_driver_uuid: v }).eq('id', d.id); if (r.error) return toast(errMsg(r.error));
+      await loadBase(); toast('Gespeichert'); closeModal(); after && after();
+    };
+  } catch (err) { box.innerHTML = `<div class="s">Bolt-Fahrer konnten nicht geladen werden: ${esc(errMsg(err))}</div>`; }
+}
+
 async function driverForm(d) {
   const isNew = !d; d = d || { active: true };
   const body = openModal(isNew ? 'Neuer Fahrer' : d.name, `<form id="dfm" autocomplete="off">
