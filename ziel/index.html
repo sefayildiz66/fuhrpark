@@ -161,7 +161,8 @@ function viewMain() {
 const STATE = {
   driver_booking: ['Neue Anfrage', 'req'], waiting_driver_confirmation: ['Neue Anfrage', 'req'],
   driver_accepted: ['Fahrt zur Abholung', 'go'], driver_arrived_to_client: ['Beim Kunden', 'go'],
-  driving_with_client: ['Fahrt läuft', 'ride'], arrived_to_destination: ['Am Ziel', 'ride'], finished: ['Fahrt beendet', 'end']
+  driving_with_client: ['Fahrt läuft', 'ride'], arrived_to_destination: ['Am Ziel', 'ride'], finished: ['Fahrt beendet', 'end'],
+  v1_has_order: ['Auftrag', 'go'], v1_busy: ['Im Auftrag', 'ride']
 };
 const DRV = { waiting: ['Online – wartet', 'ok'], on_ride: ['Im Auftrag', 'ride'], on_break: ['Pause', ''] };
 
