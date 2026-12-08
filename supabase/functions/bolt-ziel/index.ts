@@ -1,10 +1,11 @@
 // YILDIZ TAXI – Bolt-Ziel
-// Zeigt Fahrern Abholort und Ziel ihres aktuellen Bolt-Auftrags (Bolt Fleet API v2).
+// Zeigt Fahrern Abholort und Ziel ihres aktuellen Bolt-Auftrags (Bolt Fleet API v2, Ersatz: v1).
 // Zugangsdaten liegen in fuhrpark_private.bolt_config und verlassen den Server nie.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const BOLT_TOKEN_URL = "https://oidc.bolt.eu/token";
 const BOLT_API = "https://node.bolt.eu/fleet-integration-gateway-v2/fleetIntegration/v2";
+const BOLT_API_V1 = "https://node.bolt.eu/fleet-integration-gateway/fleetIntegration/v1";
 const ONLINE_CACHE_MS = 2500;
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
@@ -28,6 +29,7 @@ class BoltError extends Error {
 type Cfg = {
   client_id: string | null; client_secret: string | null; company_id: number | null; company_name: string | null;
   access_token: string | null; token_expires_at: string | null; online_cache: any; online_cached_at: string | null;
+  api_version?: string | null; v1_states?: Record<string, any> | null; v1_until?: number | null;
 };
 async function getCfg(): Promise<Cfg> {
   const { data, error } = await admin.rpc("bolt_cfg_get");
@@ -78,6 +80,74 @@ async function bolt(cfg: Cfg, path: string, body?: Record<string, unknown>, retr
   return j.data;
 }
 
+// Alte Schnittstelle (v1) – für Schlüssel, die nur dafür freigeschaltet sind
+async function boltV1(cfg: Cfg, path: string, body?: Record<string, unknown>, retried = false): Promise<any> {
+  const tk = await token(cfg, retried);
+  const r = await fetch(`${BOLT_API_V1}/${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: `Bearer ${tk}`, "Content-Type": "application/json", Accept: "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (r.status === 429) throw new BoltError("rate_limit", "Bolt: zu viele Anfragen");
+  const t = await r.text();
+  let j: any = null; try { j = JSON.parse(t); } catch { /* */ }
+  if ((r.status === 401 || j?.code === 503) && !retried) return boltV1(cfg, path, body, true);
+  if (!r.ok || !j || j.code !== 0) {
+    throw new BoltError("bolt_api", `Bolt-Fehler ${j?.code ?? r.status}: ${j?.message ?? ""}`.trim(), { status: r.status, body: t.slice(0, 500) });
+  }
+  return j.data;
+}
+const V1_STATE: Record<string, string> = { waiting_orders: "waiting", has_order: "on_ride", busy: "on_ride", inactive: "offline" };
+const toSec = (n: any) => { const x = Number(n); return x > 1e12 ? Math.floor(x / 1000) : Math.floor(x); };
+
+async function onlineV1(cfg: Cfg) {
+  const now = Math.floor(Date.now() / 1000);
+  const states: Record<string, any> = { ...(cfg.v1_states || {}) };
+  const until = cfg.v1_until ? Number(cfg.v1_until) : 0;
+  let start = until && now - until < 6 * 3600 ? until - 120 : now - 6 * 3600;
+  const rows: any[] = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      rows.length = 0;
+      for (let offset = 0, page = 0; page < 20; page++) {
+        const d = await boltV1(cfg, "getFleetStateLogs", { company_id: cfg.company_id, offset, limit: 1000, start_ts: start, end_ts: now });
+        const list = pickList(d, "state_logs", "rows");
+        rows.push(...list);
+        offset += list.length;
+        if (list.length < 1000) break;
+      }
+      break;
+    } catch (e) {
+      if (attempt === 0 && e instanceof BoltError && /49880[56]/.test(e.message)) { start = now - 3600; continue; }
+      throw e;
+    }
+  }
+  for (const r of rows) {
+    const k = r.driver_uuid; if (!k) continue;
+    const c = toSec(r.created);
+    if (!states[k] || c >= states[k].created) {
+      states[k] = { created: c, state: r.state, lat: r.lat ?? null, lng: r.lng ?? null, order: r.active_order ?? null };
+    }
+  }
+  for (const k of Object.keys(states)) if (states[k].created < now - 24 * 3600) delete states[k];
+  const list = Object.entries(states).filter(([, v]) => v.state && v.state !== "inactive").map(([k, v]) => ({
+    uuid: k,
+    current_state: { code: V1_STATE[v.state] || v.state, changed_at: new Date(v.created * 1000).toISOString() },
+    current_location: v.lat != null ? { lat: v.lat, lng: v.lng } : null,
+    current_order: v.order && (v.order.pickup_address || v.order.destination_address || v.order.order_reference) ? {
+      order_reference: v.order.order_reference ?? String(v.order.order_id ?? ""),
+      state: v.state === "busy" ? "v1_busy" : "v1_has_order",
+      stops: [
+        { type: "pickup", address: v.order.pickup_address ?? null },
+        ...(v.order.destination_address ? [{ type: "dropoff", address: v.order.destination_address }] : []),
+      ],
+    } : null,
+  }));
+  const at = new Date().toISOString();
+  await setCfg({ v1_states: states, v1_until: now, online_cache: list, online_cached_at: at });
+  return { list, at };
+}
+
 const pickList = (d: any, ...keys: string[]) => {
   for (const k of keys) if (Array.isArray(d?.[k])) return d[k];
   return Array.isArray(d) ? d : [];
@@ -87,6 +157,7 @@ async function onlineDrivers(cfg: Cfg) {
   const age = cfg.online_cached_at ? Date.now() - new Date(cfg.online_cached_at).getTime() : Infinity;
   if (cfg.online_cache && age < ONLINE_CACHE_MS) return { list: cfg.online_cache as any[], at: cfg.online_cached_at };
   try {
+    if (cfg.api_version === "v1") return await onlineV1(cfg);
     const d = await bolt(cfg, "getOnlineDrivers", { company_id: cfg.company_id });
     const list = pickList(d, "drivers", "online_drivers", "rows");
     const at = new Date().toISOString();
@@ -121,11 +192,30 @@ const nameKey = (s: unknown) => fold(s).split(" ").filter(Boolean).sort().join("
 
 async function boltDriverList(cfg: Cfg) {
   const out: any[] = [];
-  for (let offset = 0; offset < 5000; offset += 1000) {
-    const d = await bolt(cfg, "getDrivers", { company_id: cfg.company_id, limit: 1000, offset });
-    const rows = pickList(d, "drivers", "rows");
-    out.push(...rows);
-    if (rows.length < 1000) break;
+  if (cfg.api_version === "v1") {
+    // v1: getDrivers erlaubt max. 31 Tage pro Abfrage → 12 Monatsfenster zusammenführen
+    const now = Math.floor(Date.now() / 1000);
+    const seen = new Set<string>();
+    for (let w = 0; w < 12; w++) {
+      const end = now - w * 30 * 86400, start = end - 30 * 86400;
+      for (let offset = 0; offset < 5000; offset += 1000) {
+        const d = await boltV1(cfg, "getDrivers", { company_id: cfg.company_id, limit: 1000, offset, start_ts: start, end_ts: end });
+        const rows = pickList(d, "drivers", "rows");
+        for (const r of rows) { const u = r.driver_uuid ?? r.uuid; if (u && !seen.has(u)) { seen.add(u); out.push(r); } }
+        if (rows.length < 1000) break;
+      }
+    }
+    // Fahrer, die nur in Aufträgen vorkommen (z. B. nicht im Zeitraum registriert)
+    try {
+      for (const [u, n] of Object.entries(await namesFromOrders(cfg, 30))) if (!seen.has(u)) { seen.add(u); out.push({ driver_uuid: u, display_name: n }); }
+    } catch (e) { console.error("orders names", (e as Error).message); }
+  } else {
+    for (let offset = 0; offset < 5000; offset += 1000) {
+      const d = await bolt(cfg, "getDrivers", { company_id: cfg.company_id, limit: 1000, offset });
+      const rows = pickList(d, "drivers", "rows");
+      out.push(...rows);
+      if (rows.length < 1000) break;
+    }
   }
   return out.map((x: any) => ({
     uuid: x.uuid ?? x.driver_uuid,
@@ -133,6 +223,19 @@ async function boltDriverList(cfg: Cfg) {
     first_name: x.first_name ?? null, last_name: x.last_name ?? null,
     phone: x.phone ?? null, email: x.email ?? null, status: x.status ?? x.state ?? null,
   })).filter((x: any) => x.uuid);
+}
+
+// Namen aus den Aufträgen der letzten Tage (v1: getFleetOrders enthält driver_uuid + driver_name)
+async function namesFromOrders(cfg: Cfg, days: number) {
+  const now = Math.floor(Date.now() / 1000), names: Record<string, string> = {};
+  for (let offset = 0, page = 0; page < 10; page++) {
+    const d = await boltV1(cfg, "getFleetOrders", { company_id: cfg.company_id, company_ids: [cfg.company_id], limit: 1000, offset, start_ts: now - days * 86400, end_ts: now });
+    const rows = pickList(d, "orders");
+    for (const o of rows) if (o.driver_uuid && o.driver_name) names[o.driver_uuid] = o.driver_name;
+    offset += rows.length;
+    if (rows.length < 1000) break;
+  }
+  return names;
 }
 
 // ---------- Admin-Prüfung ----------
@@ -166,7 +269,7 @@ async function handle(req: Request, a: string, p: any) {
       const { list, at, stale } = await onlineDrivers(cfg) as any;
       const me = list.find((x: any) => (x.uuid ?? x.driver_uuid) === s.bolt_uuid);
       return {
-        name: s.name, at, stale: !!stale,
+        name: s.name, at, stale: !!stale, api: cfg.api_version || "v2",
         online: !!me,
         state: me?.current_state?.code ?? null,
         state_since: me?.current_state?.changed_at ?? null,
@@ -177,20 +280,45 @@ async function handle(req: Request, a: string, p: any) {
     // ===== Fuhrpark-App (nur Chef) =====
     case "admin_config": {
       await requireAdmin(req);
-      const cid = String(p.client_id ?? "").trim(), sec = String(p.client_secret ?? "").trim();
-      if (!cid || !sec) throw new BoltError("missing", "Client-ID und Secret ausfüllen");
-      const t = await fetchToken(cid, sec); // prüft die Daten, bevor sie gespeichert werden
-      const cfg: Cfg = { client_id: cid, client_secret: sec, company_id: null, company_name: null, access_token: t.token, token_expires_at: t.expires, online_cache: null, online_cached_at: null };
-      const d = await bolt(cfg, "getCompanies");
+      const cid = String(p.client_id ?? "").trim(), secret = String(p.client_secret ?? "").trim();
+      if (!cid || !secret) throw new BoltError("missing", "Client-ID und Secret ausfüllen");
+      const t = await fetchToken(cid, secret);
+      const cfg: Cfg = { client_id: cid, client_secret: secret, company_id: null, company_name: null, access_token: t.token, token_expires_at: t.expires, online_cache: null, online_cached_at: null };
+      let d: any;
+      try {
+        d = await bolt(cfg, "getCompanies");
+      } catch (e) {
+        if (!(e instanceof BoltError && /498811/.test(e.message))) throw e;
+        let c1: any = null;
+        try { c1 = await boltV1(cfg, "getCompanies"); } catch (e1) { console.error("v1 getCompanies failed", (e1 as Error).message, JSON.stringify((e1 as any).detail ?? "")); }
+        const ids: number[] = Array.isArray(c1?.company_ids) ? c1.company_ids : [];
+        if (!ids.length) throw new BoltError("key_inactive", "Bolt kennt diesen API-Schlüssel nicht oder er ist nicht aktiv. Bitte im Bolt Fleet-Portal prüfen (evtl. ein paar Minuten nach dem Erneuern warten) oder Bolt bitten, ihn für die Fleet API freizuschalten.");
+        const cid1 = p.company_id && ids.includes(Number(p.company_id)) ? Number(p.company_id) : ids[0];
+        let name: string | null = null;
+        try {
+          const nowS = Math.floor(Date.now() / 1000);
+          const o = await boltV1(cfg, "getFleetOrders", { company_id: cid1, company_ids: [cid1], limit: 1, offset: 0, start_ts: nowS - 30 * 86400, end_ts: nowS });
+          name = o?.company_name ?? null;
+        } catch { /* optional */ }
+        cfg.api_version = "v1"; cfg.company_id = cid1;
+        try { await onlineV1(cfg); } catch (e2) {
+          throw new BoltError("v1_no_live", "Dein Bolt-Schlüssel funktioniert nur für die alte Schnittstelle und hat keinen Zugriff auf die Live-Fahrerdaten. Bitte Bolt bitten, die Fleet API 2.0 (getOnlineDrivers) freizuschalten. (" + (e2 as Error).message + ")");
+        }
+        await setCfg({
+          client_id: cid, client_secret: secret, access_token: cfg.access_token, token_expires_at: cfg.token_expires_at,
+          company_id: cid1, company_name: name || `Firma ${cid1}`, api_version: "v1", online_cache: null, online_cached_at: null, v1_states: null, v1_until: null,
+        });
+        return { ok: true, company_id: cid1, company_name: name, api_version: "v1" };
+      }
       const comps = pickList(d, "companies");
       const want = p.company_id ? comps.find((c: any) => String(c.company_id) === String(p.company_id)) : null;
       const c = want || comps.find((c: any) => c.status_code === "active") || comps[0];
       if (!c) throw new BoltError("no_company", "Dieser Zugang hat keine Firma bei Bolt");
       await setCfg({
-        client_id: cid, client_secret: sec, access_token: t.token, token_expires_at: t.expires,
-        company_id: c.company_id, company_name: c.legal_name || `Firma ${c.company_id}`, online_cache: null, online_cached_at: null,
+        client_id: cid, client_secret: secret, access_token: t.token, token_expires_at: t.expires,
+        company_id: c.company_id, company_name: c.legal_name || `Firma ${c.company_id}`, api_version: "v2", online_cache: null, online_cached_at: null,
       });
-      return { ok: true, company_id: c.company_id, company_name: c.legal_name, companies: comps.map((x: any) => ({ id: x.company_id, name: x.legal_name, city: x.city_name, status: x.status_code })) };
+      return { ok: true, company_id: c.company_id, company_name: c.legal_name, api_version: "v2", companies: comps.map((x: any) => ({ id: x.company_id, name: x.legal_name, city: x.city_name, status: x.status_code })) };
     }
     case "admin_drivers": {
       await requireAdmin(req);
@@ -237,9 +365,16 @@ async function handle(req: Request, a: string, p: any) {
       const cfg = await getCfg();
       if (!cfg.company_id) throw new BoltError("not_configured", "Bolt-Zugang ist noch nicht eingerichtet");
       const { list } = await onlineDrivers(cfg) as any;
+      const names: Record<string, string> = {};
+      try {
+        if (cfg.api_version === "v1") Object.assign(names, await namesFromOrders(cfg, 14));
+        else for (const b of await boltDriverList(cfg)) names[b.uuid] = b.name;
+      } catch (e) { console.error("names", (e as Error).message); }
+      const { data: loc } = await admin.from("drivers").select("name,bolt_driver_uuid").not("bolt_driver_uuid", "is", null);
+      for (const l of loc || []) names[l.bolt_driver_uuid] = l.name;
       return {
         drivers: list.map((x: any) => ({
-          uuid: x.uuid ?? x.driver_uuid, name: x.display_name || [x.first_name, x.last_name].filter(Boolean).join(" "),
+          uuid: x.uuid ?? x.driver_uuid, name: x.display_name || [x.first_name, x.last_name].filter(Boolean).join(" ") || names[x.uuid ?? x.driver_uuid] || "Unbekannter Fahrer",
           state: x.current_state?.code ?? null, order: shapeOrder(x.current_order),
         })),
       };
