@@ -33,6 +33,7 @@ type Cfg = {
   access_token: string | null; token_expires_at: string | null; online_cache: any; online_cached_at: string | null;
   api_version?: string | null; v1_states?: Record<string, any> | null; v1_until?: number | null;
   names_cache?: any[] | null; names_at?: string | null;
+  refresh_key?: string | null; live?: any; live_at?: string | null;
 };
 async function getCfg(): Promise<Cfg> {
   const { data, error } = await admin.rpc("bolt_cfg_get");
@@ -309,6 +310,28 @@ async function handle(req: Request, a: string, p: any) {
     }
 
     // ===== Fuhrpark-App (nur Chef) =====
+    // Von der Datenbank angestoßen (bolt_kick): Live-Stand für alle Apps neu holen
+    case "refresh": {
+      const cfg = await getCfg();
+      if (!cfg.refresh_key || p.key !== cfg.refresh_key) return { error: "forbidden" };
+      if (!cfg.client_id || !cfg.company_id) return { error: "not_configured" };
+      cfg.online_cached_at = null;
+      const { list } = await onlineDrivers(cfg) as any;
+      const names: Record<string, string> = {};
+      try { for (const b of await boltDriverList(cfg)) names[b.uuid] = b.name; } catch (e) { console.error("names", (e as Error).message); }
+      const { data: loc } = await admin.from("drivers").select("name,bolt_driver_uuid").not("bolt_driver_uuid", "is", null);
+      for (const l of loc || []) names[l.bolt_driver_uuid] = l.name;
+      const live = list.map((x: any) => {
+        const uuid = x.uuid ?? x.driver_uuid;
+        return {
+          uuid, name: names[uuid] || x.display_name || [x.first_name, x.last_name].filter(Boolean).join(" ") || "Unbekannter Fahrer",
+          state: x.current_state?.code ?? null, since: x.current_state?.changed_at ?? null, order: shapeOrder(x.current_order),
+        };
+      });
+      await setCfg({ live, live_at: new Date().toISOString() });
+      return { ok: true, n: live.length };
+    }
+
     case "admin_config": {
       await requireAdmin(req);
       const cid = String(p.client_id ?? "").trim(), secret = String(p.client_secret ?? "").trim();

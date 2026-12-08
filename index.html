@@ -921,7 +921,8 @@ async function boltLive(box, onData) {
     if (!box.isConnected) return;
     if (document.visibilityState === 'visible') {
       try {
-        const r = await boltFn('admin_online');
+        const { data: r, error } = await sb.rpc('bolt_live');
+        if (error) throw error;
         if (!box.isConnected) return;
         const byU = Object.fromEntries(S.drivers.filter(d => d.bolt_driver_uuid).map(d => [d.bolt_driver_uuid, d.name]));
         const list = (r.drivers || []).slice().sort((a, b) => (b.order ? 1 : 0) - (a.order ? 1 : 0) || String(byU[a.uuid] || a.name).localeCompare(String(byU[b.uuid] || b.name), 'tr'));
