@@ -180,8 +180,25 @@ function km(a, b) {
   const h = Math.sin(dLa / 2) ** 2 + Math.cos(t(a.lat)) * Math.cos(t(b.lat)) * Math.sin(dLo / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+// Echte Fahrstrecke über Straßen (OSRM), einmal pro Auftrag; bis dahin bzw. bei Fehler Luftlinie
+const routeCache = {};
+function routeKm(o, pts) {
+  const key = (o.ref || '') + '|' + pts.map(p => p.lat + ',' + p.lng).join(';');
+  const c = routeCache[key];
+  if (c) return c.km;
+  routeCache[key] = { km: null };
+  const coords = pts.map(p => p.lng + ',' + p.lat).join(';');
+  fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=false`)
+    .then(r => r.json())
+    .then(j => { if (j.code === 'Ok' && j.routes?.[0]) { routeCache[key].km = j.routes[0].distance / 1000; if (lastData) render(lastData); } })
+    .catch(() => {});
+  return null;
+}
+// Bolt liefert den Ortsnamen manchmal in anderer Sprache (z. B. „Bécs“ = Wien)
+const fixCity = a => String(a ?? '').replace(/(^|[\s,])(Bécs|Beč|Viena|Vienne|Vienna|Wiedeń|Vídeň|Вена|Viyana)(?=$|[\s,])/gu, '$1Wien');
 function splitAddr(a) {
   if (!a) return ['', ''];
+  a = fixCity(a);
   const parts = String(a).split(',').map(s => s.trim()).filter(Boolean);
   if (parts.length < 2) return [a, ''];
   const plz = parts.find(p => /\b\d{4}\b/.test(p)) || '';
@@ -218,7 +235,10 @@ function render(d) {
   const drops = stops.filter(s => s.type === 'dropoff');
   const drop = drops[drops.length - 1];
   const ways = stops.filter(s => s.type === 'waypoint');
-  const dist = km(pick, drop);
+  const pts = [pick, ...ways, drop].filter(s => s?.lat != null);
+  const road = pick?.lat != null && drop?.lat != null ? routeKm(o, pts) : null;
+  const dist = road ?? km(pick, drop);
+  const distLbl = road != null ? 'Strecke' : 'Luftlinie';
   const [dMain, dSub] = splitAddr(drop?.address);
   const isReq = STATE[o.state]?.[1] === 'req';
   body.innerHTML = `${isReq ? '<div class="banner">NEUE ANFRAGE</div>' : ''}
@@ -226,14 +246,14 @@ function render(d) {
       <div class="lbl">🏁 Ziel</div>
       <div class="dest">${drop ? (dMain ? esc(dMain) : 'Adresse unbekannt') + (dSub ? `<small>${esc(dSub)}</small>` : '') : 'Kunde hat kein Ziel angegeben'}</div>
       <div class="meta">
-        ${dist != null ? `<div>Strecke (Luftlinie)<b>ca. ${dist < 10 ? dist.toFixed(1).replace('.', ',') : Math.round(dist)} km</b></div>` : ''}
+        ${dist != null ? `<div>${distLbl}<b>ca. ${dist < 10 ? dist.toFixed(1).replace('.', ',') : Math.round(dist)} km</b></div>` : ''}
         ${money(o.price) ? `<div>Preis<b>${esc(money(o.price))}</b></div>` : ''}
         ${o.category ? `<div>Kategorie<b>${esc(o.category)}</b></div>` : ''}
       </div>
       ${ways.length ? `<div style="margin-top:12px">${ways.map(w => `<div class="stop">➕ Zwischenstopp: ${esc(w.address || 'ohne Adresse')}</div>`).join('')}</div>` : ''}
       ${drop && !isReq ? `<div class="btns"><a class="btn pri" href="${mapUrl(drop)}">Apple Karten</a><a class="btn" href="${gmapUrl(drop)}">Google Maps</a></div>` : ''}
     </div>
-    ${pick ? `<div class="card"><div class="lbl">📍 Abholung</div><div class="pick">${esc(pick.address || 'Adresse unbekannt')}</div></div>` : ''}`;
+    ${pick ? `<div class="card"><div class="lbl">📍 Abholung</div><div class="pick">${esc(fixCity(pick.address) || 'Adresse unbekannt')}</div></div>` : ''}`;
 }
 
 async function poll() {
