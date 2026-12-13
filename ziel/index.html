@@ -25,9 +25,11 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:99px;background:var(--card);font-size:14px;font-weight:600}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--mut)}
 .pill.ok .dot{background:var(--acc)}.pill.ride .dot{background:var(--warn)}.pill.off .dot{background:var(--red)}
-.tag{display:inline-block;padding:3px 9px;border-radius:8px;font-size:12px;font-weight:800;letter-spacing:.5px;margin-bottom:8px}
-.tag.bolt{background:#34d186;color:#0b1a12}
-.tag.uber{background:#fff;color:#111}
+.logo{display:block;width:40px;height:40px;border-radius:10px;margin-bottom:10px;box-shadow:0 0 0 1px rgba(255,255,255,.18)}
+.logo.sm{display:inline-block;width:20px;height:20px;border-radius:5px;margin:0 6px 0 0;vertical-align:-4px}
+.logo.xs{display:inline-block;width:20px;height:20px;border-radius:5px;margin:0}
+.logo[hidden]{display:none}
+.banner .logo.sm{width:24px;height:24px;vertical-align:-4px;margin-right:8px}
 /* PIN */
 .pin{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:30px}
 .pin h1{font-size:22px;margin:0 0 4px}.pin p{color:var(--mut);margin:0}
@@ -214,7 +216,7 @@ function viewPin(msg) {
 function viewMain() {
   $('#app').innerHTML = `<div class="top"><div class="brand">YILDIZ <span>ZIEL</span></div><div class="who">${esc(NAME)}</div></div>
     <div id="sound">🔈 Tippe einmal auf den Bildschirm, damit der Ton funktioniert</div>
-    <div class="state"><span class="pill" id="pill"><span class="dot"></span><span id="ptx">Verbinde…</span></span><span class="who" id="upd"></span></div>
+    <div class="state"><span class="pill" id="pill"><span class="dot"></span><img id="plogo" class="logo xs" alt="" hidden><span id="ptx">Verbinde…</span></span><span class="who" id="upd"></span></div>
     <div id="body"><div class="idle"><div class="big">⏳</div>Lade…</div></div>
     <div class="foot"><span>Bildschirm bleibt an, solange die App offen ist</span><button id="lo">Abmelden</button></div>`;
   $('#lo').onclick = async () => { if (!confirm('Abmelden?')) return; try { await call('logout', { token: TOKEN }); } catch {} TOKEN = null; store.set('ziel_token', null); viewPin(); };
@@ -227,11 +229,13 @@ const STATE = {
   v1_has_order: ['Auftrag', 'go'], v1_busy: ['Im Auftrag', 'ride']
 };
 const UBER_STATE = {
-  SUPPLY_ACTIVITY_STATE_EN_ROUTE_TO_PICKUP: 'Uber: Fahrt zur Abholung',
-  SUPPLY_ACTIVITY_STATE_AT_PICKUP: 'Uber: Beim Kunden',
-  SUPPLY_ACTIVITY_STATE_EN_ROUTE_TO_DROPOFF: 'Uber: Fahrt zum Ziel',
-  SUPPLY_ACTIVITY_STATE_AT_DROPOFF: 'Uber: Am Ziel'
+  SUPPLY_ACTIVITY_STATE_EN_ROUTE_TO_PICKUP: 'Fahrt zur Abholung',
+  SUPPLY_ACTIVITY_STATE_AT_PICKUP: 'Beim Kunden',
+  SUPPLY_ACTIVITY_STATE_EN_ROUTE_TO_DROPOFF: 'Fahrt zum Ziel',
+  SUPPLY_ACTIVITY_STATE_AT_DROPOFF: 'Am Ziel'
 };
+const LOGO = { uber: '<img class="logo" src="logo-uber.png" alt="Uber">', bolt: '<img class="logo" src="logo-bolt.png" alt="Bolt">' };
+const LOGO_SM = { uber: '<img class="logo sm" src="logo-uber.png" alt="Uber">', bolt: '<img class="logo sm" src="logo-bolt.png" alt="Bolt">' };
 const DRV = { waiting: ['Online, wartet', 'ok'], on_ride: ['Im Auftrag', 'ride'], on_break: ['Pause', ''] };
 
 function km(a, b) {
@@ -277,7 +281,7 @@ function renderUberCard(u) {
   const [dMain, dSub] = splitAddr(drop?.address);
   return `
     <div class="card">
-      <div class="tag uber">UBER</div>
+      ${LOGO.uber}
       <div class="lbl">🏁 Ziel</div>
       <div class="dest">${drop ? (dMain ? esc(dMain) : 'Adresse unbekannt') + (dSub ? `<small>${esc(dSub)}</small>` : '') : 'Kein Ziel angegeben'}</div>
       <div class="meta">
@@ -286,7 +290,7 @@ function renderUberCard(u) {
       </div>
       ${drop ? `<div class="btns"><a class="btn pri" href="${mapUrl(drop)}">Apple Karten</a><a class="btn" href="${gmapUrl(drop)}">Google Maps</a></div>` : ''}
     </div>
-    ${pick ? `<div class="card"><div class="lbl">📍 Uber Abholung</div><div class="pick">${esc(fixCity(pick.address) || 'Adresse unbekannt')}</div></div>` : ''}`;
+    ${pick ? `<div class="card"><div class="lbl">${LOGO_SM.uber}Abholung</div><div class="pick">${esc(fixCity(pick.address) || 'Adresse unbekannt')}</div></div>` : ''}`;
 }
 
 function renderBoltCard(o) {
@@ -301,9 +305,9 @@ function renderBoltCard(o) {
   const distLbl = road != null ? 'Strecke' : 'Luftlinie';
   const [dMain, dSub] = splitAddr(drop?.address);
   const isReq = STATE[o.state]?.[1] === 'req';
-  return `${isReq ? '<div class="banner">NEUE ANFRAGE (BOLT)</div>' : ''}
+  return `${isReq ? '<div class="banner">${LOGO_SM.bolt}NEUE ANFRAGE</div>' : ''}
     <div class="card ${isReq ? 'req' : ''}">
-      <div class="tag bolt">BOLT</div>
+      ${LOGO.bolt}
       <div class="lbl">🏁 Ziel</div>
       <div class="dest">${drop ? (dMain ? esc(dMain) : 'Adresse unbekannt') + (dSub ? `<small>${esc(dSub)}</small>` : '') : 'Kunde hat kein Ziel angegeben'}</div>
       <div class="meta">
@@ -314,7 +318,7 @@ function renderBoltCard(o) {
       ${ways.length ? `<div style="margin-top:12px">${ways.map(w => `<div class="stop">➕ Zwischenstopp: ${esc(w.address || 'ohne Adresse')}</div>`).join('')}</div>` : ''}
       ${drop && !isReq ? `<div class="btns"><a class="btn pri" href="${mapUrl(drop)}">Apple Karten</a><a class="btn" href="${gmapUrl(drop)}">Google Maps</a></div>` : ''}
     </div>
-    ${pick ? `<div class="card"><div class="lbl">📍 Bolt Abholung</div><div class="pick">${esc(fixCity(pick.address) || 'Adresse unbekannt')}</div></div>` : ''}`;
+    ${pick ? `<div class="card"><div class="lbl">${LOGO_SM.bolt}Abholung</div><div class="pick">${esc(fixCity(pick.address) || 'Adresse unbekannt')}</div></div>` : ''}`;
 }
 
 function renderAll() {
@@ -324,12 +328,12 @@ function renderAll() {
   const o = d.order;
   const boltActive = o && !['finished', 'client_cancelled', 'driver_rejected', 'driver_did_not_respond', 'client_did_not_show', 'no_taxi_provided', 'payment_booking_failed'].includes(o.state);
 
-  let pillTx = 'Online', cls = 'ok';
+  let pillTx = 'Online', cls = 'ok', src = null;
   if (u) {
-    pillTx = UBER_STATE[u.status] || 'Uber: Im Auftrag';
-    cls = 'ride';
+    pillTx = UBER_STATE[u.status] || 'Im Auftrag';
+    cls = 'ride'; src = 'uber';
   } else if (boltActive && STATE[o.state]) {
-    [pillTx, cls] = STATE[o.state];
+    [pillTx, cls] = STATE[o.state]; src = 'bolt';
   } else if (d.online) {
     [pillTx, cls] = DRV[d.state] || ['Online', 'ok'];
   } else if (d.error === 'not_linked') {
@@ -342,6 +346,8 @@ function renderAll() {
 
   pill.className = 'pill ' + (cls === 'req' || cls === 'go' ? 'ok' : cls);
   $('#ptx').textContent = pillTx;
+  const pl = $('#plogo');
+  if (pl) { if (src) { pl.src = 'logo-' + src + '.png'; pl.alt = src === 'uber' ? 'Uber' : 'Bolt'; pl.hidden = false; } else pl.hidden = true; }
   $('#upd').textContent = 'Stand ' + new Date().toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
   const body = $('#body');
