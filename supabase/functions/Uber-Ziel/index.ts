@@ -1,4 +1,17 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+// Cookie kommt zuerst aus der Datenbank (vom Chef in der Fuhrpark-App eingefügt), sonst aus dem Secret UBER_COOKIE
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+async function getCookie(): Promise<{ cookie: string | null; source: string }> {
+  try {
+    const { data, error } = await admin.rpc("uber_cfg_get");
+    if (!error && typeof data === "string" && data) return { cookie: data, source: "app" };
+    if (error) console.error("uber_cfg_get", error.message);
+  } catch (e) { console.error("uber_cfg_get", (e as Error).message); }
+  const env = Deno.env.get("UBER_COOKIE");
+  return { cookie: env || null, source: "secret" };
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -73,13 +86,8 @@ serve(async (req) => {
   }
 
   try {
-    const uberCookie = Deno.env.get("UBER_COOKIE");
-    if (!uberCookie) {
-      return new Response(JSON.stringify({ error: "UBER_COOKIE tanimli degil" }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    const { cookie: uberCookie, source } = await getCookie();
+    if (!uberCookie) return reply({ status: "error", error: "uber_auth", message: "Kein Uber-Cookie gespeichert" });
 
     let filterDriverId = "";
     let filterDriverName = "";
@@ -126,7 +134,7 @@ serve(async (req) => {
       (!raw && /login|sign in|anmelden|auth/i.test(text));
     if (!response.ok || !raw || !raw.data || raw.error || raw.status === "failure") {
       console.error("uber", response.status, text.slice(0, 300));
-      return reply({ status: "error", error: authFail || !raw ? "uber_auth" : "uber_api", http: response.status });
+      return reply({ status: "error", error: authFail || !raw ? "uber_auth" : "uber_api", http: response.status, source });
     }
     const locations = Array.isArray(raw.data.driverLocations) ? raw.data.driverLocations : [];
 
@@ -183,6 +191,7 @@ serve(async (req) => {
     return new Response(
       JSON.stringify({
         status: "success",
+        source,
         online: locations.length,
         activeCount: activeTrips.length,
         trips: activeTrips,

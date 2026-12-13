@@ -938,6 +938,49 @@ async function boltLive(box, onData) {
   box.innerHTML = box.innerHTML || '<div class="card s">🟢 Bolt live – lade…</div>';
   tick();
 }
+// ---------- Uber-Zugang (Cookie für die Uber-Ziel-Funktion) ----------
+async function uberCheck() {
+  const { data, error } = await sb.functions.invoke('Uber-Ziel', { body: {} });
+  if (error) throw error;
+  return data || {};
+}
+function uberStatusHtml(r, st) {
+  const when = st?.updated_at ? new Date(st.updated_at).toLocaleString('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  const src = r.source === 'app' && st?.configured ? `<br>Cookie eingefügt am ${esc(when)}` : r.source === 'secret' ? '<br>Cookie kommt noch aus Supabase – ab dem ersten Einfügen hier wird dieses verwendet.' : '';
+  if (r.status === 'success') return `✅ Verbunden – <b>${Number(r.online) || 0}</b> Uber-Fahrer online${r.activeCount ? ` · ${r.activeCount} im Auftrag` : ''}${src}`;
+  if (r.error === 'uber_auth') return `❌ <b>Uber-Cookie abgelaufen oder ungültig.</b> Bitte unten ein neues einfügen.${src}`;
+  return `⚠️ Uber antwortet gerade nicht (${esc(r.error || 'Fehler')}). Später nochmal prüfen.${src}`;
+}
+async function uberCard() {
+  const box = $('#ust'), f = $('#ucf'); if (!box || !f) return;
+  const show = async () => {
+    try {
+      const [{ data: st }, r] = await Promise.all([sb.rpc('uber_status'), uberCheck()]);
+      if (box.isConnected) box.innerHTML = uberStatusHtml(r, st);
+      return r;
+    } catch (err) { if (box.isConnected) box.textContent = '⚠️ Uber-Prüfung fehlgeschlagen: ' + errMsg(err); return null; }
+  };
+  show();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const btn = f.querySelector('button'), ck = f.ck.value.trim();
+    $('#uerr').textContent = '';
+    if (ck.length < 20) { $('#uerr').textContent = '⚠️ Bitte den ganzen Cookie-Wert einfügen.'; return; }
+    btn.disabled = true; btn.textContent = 'Prüfe bei Uber…';
+    try {
+      const { error } = await sb.rpc('uber_cookie_set', { p_cookie: ck });
+      if (error) throw error;
+      const r = await uberCheck();
+      if (r.status === 'success') { f.ck.value = ''; toast('Uber verbunden'); }
+      else if (r.error === 'uber_auth') {
+        await sb.rpc('uber_cookie_revert');
+        $('#uerr').textContent = '⚠️ Dieses Cookie funktioniert nicht – das vorherige bleibt aktiv. Bitte den ganzen Wert neu kopieren.';
+      } else { f.ck.value = ''; toast('Gespeichert – Uber antwortet gerade nicht'); }
+    } catch (err) { $('#uerr').textContent = '⚠️ ' + errMsg(err); }
+    btn.disabled = false; btn.textContent = 'Speichern & testen';
+    show();
+  };
+}
 async function viewBolt(sbd) {
   const [{ data: st }, { data: pins }] = await Promise.all([sb.rpc('bolt_status'), sb.rpc('drivers_with_pin')]);
   const pinSet = new Set(pins || []);
@@ -949,6 +992,19 @@ async function viewBolt(sbd) {
         <label class="f">Client-ID<input name="cid" value="${esc(st?.client_id || '')}" autocapitalize="off" spellcheck="false"></label>
         <label class="f">Client-Secret<input name="sec" type="password" placeholder="${st?.configured ? 'gespeichert – nur zum Ändern ausfüllen' : ''}" autocapitalize="off" spellcheck="false"></label>
         <button class="btn pri block" type="submit">Speichern &amp; testen</button><div id="berr" style="color:#b42318;font-size:14px;margin-top:10px"></div></form></div>
+    <div class="card"><h3>Uber-Zugang</h3>
+      <div id="ust" class="s" style="margin-bottom:10px">Prüfe Uber-Verbindung…</div>
+      <form id="ucf" autocomplete="off">
+        <label class="f">Neues Uber-Cookie<textarea name="ck" rows="3" placeholder="Cookie aus fleethub.uber.com hier einfügen" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></label>
+        <button class="btn pri block" type="submit">Speichern &amp; testen</button><div id="uerr" style="color:#b42318;font-size:14px;margin-top:10px"></div></form>
+      <details class="s" style="margin-top:6px"><summary>So bekommst du das Cookie</summary>
+        <ol style="padding-left:18px;margin:8px 0 0">
+          <li>Am Computer in Chrome <b>fleethub.uber.com</b> öffnen und anmelden.</li>
+          <li><b>F12</b> drücken (Mac: Cmd+Option+I) → Reiter <b>Network</b> → Seite neu laden (F5).</li>
+          <li>Oben „api“ ins Suchfeld tippen und eine Anfrage anklicken (z. B. GetDriverLiveLocation).</li>
+          <li>Unter <b>Request Headers</b> die Zeile <b>cookie</b> suchen, den ganzen Wert kopieren und hier einfügen.</li>
+        </ol>
+        <div style="margin-top:6px">Das Cookie ist wie ein Passwort – nicht weitergeben.</div></details></div>
     <div class="card"><h3>Fahrer-App</h3>
       <div class="s" style="margin-bottom:10px">Die Fahrer öffnen diesen Link am Handy, tippen auf Teilen → „Zum Home-Bildschirm“ und melden sich mit ihrer PIN an.</div>
       <div class="row"><input class="inp" readonly value="${ZIEL_URL}" style="flex:1"><button class="btn" id="bcp">Kopieren</button></div></div>
@@ -957,6 +1013,7 @@ async function viewBolt(sbd) {
       <div id="bmres" class="s" style="margin-bottom:10px"></div>
       ${act.sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(d => `<button class="item" data-bdrv="${d.id}"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="t">${esc(d.name)}</span><span class="s" style="white-space:nowrap">${d.bolt_driver_uuid ? '🔗 Bolt' : '– Bolt'} · ${pinSet.has(d.id) ? '🔑 PIN' : '– PIN'}</span></div>${d.bolt_driver_uuid ? `<div class="s" data-live="${d.bolt_driver_uuid}"></div>` : ''}</button>`).join('')}</div>`;
   $('#bcp').onclick = () => { navigator.clipboard?.writeText(ZIEL_URL).then(() => toast('Link kopiert'), () => toast(ZIEL_URL)); };
+  uberCard();
   $('#bcf').onsubmit = async e => {
     e.preventDefault(); const f = e.target, btn = f.querySelector('button');
     const cid = f.cid.value.trim(), sec = f.sec.value.trim();
