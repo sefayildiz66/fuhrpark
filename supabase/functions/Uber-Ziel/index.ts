@@ -1,8 +1,39 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+const SB_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+const admin = createClient(SB_URL, SERVICE_KEY, { auth: { persistSession: false } });
+
+// Wer darf fragen? Fahrer (Ziel-App, Sitzungs-Token -> nur eigene Fahrt), Chef (Fuhrpark-App) oder interne Prüfung
+async function caller(req: Request, body: any): Promise<{ kind: "driver"; name: string } | { kind: "full" } | null> {
+  if (body?.token) {
+    const { data, error } = await admin.rpc("ziel_session", { p_token: String(body.token) });
+    if (!error && data?.name) return { kind: "driver", name: String(data.name) };
+    return null;
+  }
+  const auth = req.headers.get("Authorization") || "";
+  const jwt = auth.replace(/^Bearer\s+/i, "");
+  if (!jwt) return null;
+  if (jwt === SERVICE_KEY) return { kind: "full" };
+  try {
+    const user = createClient(SB_URL, ANON_KEY, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+    const { data } = await user.rpc("is_admin");
+    if (data === true) return { kind: "full" };
+  } catch { /* kein Chef */ }
+  return null;
+}
+
+let ORG_ID = "";
+async function orgId() {
+  if (ORG_ID) return ORG_ID;
+  const { data } = await admin.from("app_secrets").select("value").eq("key", "uber_org_id").maybeSingle();
+  ORG_ID = data?.value || "";
+  return ORG_ID;
+}
+
 // Cookie kommt zuerst aus der Datenbank (vom Chef in der Fuhrpark-App eingefügt), sonst aus dem Secret UBER_COOKIE
-const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 async function getCookie(): Promise<{ cookie: string | null; source: string }> {
   try {
     const { data, error } = await admin.rpc("uber_cfg_get");
@@ -86,21 +117,17 @@ serve(async (req) => {
   }
 
   try {
+    let reqBody: any = {};
+    try { reqBody = await req.json(); } catch { /* leer */ }
+    const who = await caller(req, reqBody);
+    if (!who) return reply({ status: "error", error: "unauthorized" }, 401);
+    // Fahrer sehen nur ihre eigene Fahrt (Name kommt aus der Datenbank, nicht vom Handy)
+    const filterDriverName = who.kind === "driver" ? who.name : String(reqBody?.driverName || "").trim();
+    const filterDriverId = who.kind === "full" ? String(reqBody?.driverId || "") : "";
+
     const { cookie: uberCookie, source } = await getCookie();
     if (!uberCookie) return reply({ status: "error", error: "uber_auth", message: "Kein Uber-Cookie gespeichert" });
-
-    let filterDriverId = "";
-    let filterDriverName = "";
-
-    if (req.method === "POST") {
-      try {
-        const reqBody = await req.json();
-        filterDriverId = reqBody?.driverId || "";
-        filterDriverName = String(reqBody?.driverName || "").trim();
-      } catch {
-        // Bos body gelirse sorun degil
-      }
-    }
+    const org = await orgId();
 
     const response = await fetch(
       "https://fleethub.uber.com/api/GetDriverLiveLocation?localeCode=de-DE",
@@ -111,11 +138,11 @@ serve(async (req) => {
           "Cookie": uberCookie,
           "x-csrf-token": "x",
           "Origin": "https://fleethub.uber.com",
-          "Referer": "https://fleethub.uber.com/orgs/aca40a0e-89b9-4aef-b027-bf5f28045a0e/home",
+          "Referer": `https://fleethub.uber.com/orgs/${org}/home`,
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         },
         body: JSON.stringify({
-          orgId: { uuid: { value: "aca40a0e-89b9-4aef-b027-bf5f28045a0e" } },
+          orgId: { uuid: { value: org } },
           driverIds: [],
           responseSelector: {
             includeStats: true,

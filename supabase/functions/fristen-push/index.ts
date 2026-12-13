@@ -91,7 +91,7 @@ async function uberWatch(db: any) {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 15000);
     const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/Uber-Ziel`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: ctl.signal,
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}` }, body: "{}", signal: ctl.signal,
     }).finally(() => clearTimeout(t));
     const j = await r.json().catch(() => null);
     state = j?.status === "success" ? "ok" : j?.error === "uber_auth" ? "auth" : "other";
@@ -117,7 +117,7 @@ Deno.serve(async (req) => {
     const { data: sec, error: secErr } = await db.from("app_secrets").select("key,value");
     if (secErr) throw secErr;
     const S = Object.fromEntries((sec || []).map((r: { key: string; value: string }) => [r.key, r.value]));
-    webpush.setVapidDetails("mailto:sefayildiz.666@gmail.com", S.vapid_public, S.vapid_private);
+    webpush.setVapidDetails(S.vapid_subject, S.vapid_public, S.vapid_private);
     const body = await req.json().catch(() => ({}));
 
     // --- Cron ---
