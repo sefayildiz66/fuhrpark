@@ -5,6 +5,50 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+async function getAddress(lat: number, lon: number): Promise<string> {
+  // 1. Oncelik: ArcGIS (Hizli ve sokak/kapi no cok dogru)
+  try {
+    const res = await fetch(
+      `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode?f=json&location=${lon},${lat}&langCode=DE`
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const a = data?.address;
+      if (a) {
+        const street = a.Address || a.ShortLabel || "";
+        const postal = a.Postal || "";
+        const city = a.City || a.Subregion || "";
+        const line2 = `${postal} ${city}`.trim();
+        if (street && line2) return `${street}, ${line2}`;
+        if (a.Match_addr) return a.Match_addr;
+      }
+    }
+  } catch {
+    // Yedege gec
+  }
+
+  // 2. Yedek: Photon (Komoot / OSM)
+  try {
+    const res = await fetch(
+      `https://photon.komoot.io/reverse?lon=${lon}&lat=${lat}&lang=de`
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const p = data?.features?.[0]?.properties;
+      if (p) {
+        const street = `${p.street || p.name || ""} ${p.housenumber || ""}`.trim();
+        const line2 = `${p.postcode || ""} ${p.city || ""}`.trim();
+        if (street && line2) return `${street}, ${line2}`;
+        if (street) return street;
+      }
+    }
+  } catch {
+    // Koordinata don
+  }
+
+  return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -17,6 +61,19 @@ serve(async (req) => {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+    }
+
+    let filterDriverId = "";
+    let filterDriverName = "";
+
+    if (req.method === "POST") {
+      try {
+        const reqBody = await req.json();
+        filterDriverId = reqBody?.driverId || "";
+        filterDriverName = (reqBody?.driverName || "").toLowerCase().trim();
+      } catch {
+        // Bos body gelirse sorun degil
+      }
     }
 
     const response = await fetch(
@@ -43,12 +100,70 @@ serve(async (req) => {
       }
     );
 
-    const data = await response.json();
+    const raw = await response.json();
+    const locations = raw?.data?.driverLocations || [];
 
-    return new Response(JSON.stringify(data), {
-      status: response.status,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    const activeTrips = [];
+
+    for (const d of locations) {
+      const driverId = d?.driverId?.value || "";
+      const firstName = d?.driverMetadata?.name?.firstName || "";
+      const lastName = d?.driverMetadata?.name?.lastName || "";
+      const fullName = `${firstName} ${lastName}`.trim();
+
+      if (filterDriverId && driverId !== filterDriverId) continue;
+      if (filterDriverName && !fullName.toLowerCase().includes(filterDriverName)) continue;
+
+      const waypoints = d?.waypointsLocation || [];
+      if (waypoints.length === 0) continue;
+
+      const pickup = waypoints.find((w: any) => w.checkpointType === "CHECKPOINT_TYPE_PICKUP");
+      const dropoff = waypoints.find((w: any) => w.checkpointType === "CHECKPOINT_TYPE_DROPOFF");
+
+      const [pickupAddress, dropoffAddress] = await Promise.all([
+        pickup ? getAddress(pickup.latitude, pickup.longitude) : Promise.resolve(null),
+        dropoff ? getAddress(dropoff.latitude, dropoff.longitude) : Promise.resolve(null),
+      ]);
+
+      activeTrips.push({
+        driverId,
+        driverName: fullName,
+        plate: d?.vehicleMetadata?.licensePlate?.number || "",
+        status: d?.supplyActivityState || d?.driverStatus || "",
+        pickup: pickup
+          ? {
+              address: pickupAddress,
+              lat: pickup.latitude,
+              lon: pickup.longitude,
+              distanceKm: pickup.routedDistanceMeters?.value
+                ? Number((pickup.routedDistanceMeters.value / 1000).toFixed(1))
+                : null,
+            }
+          : null,
+        dropoff: dropoff
+          ? {
+              address: dropoffAddress,
+              lat: dropoff.latitude,
+              lon: dropoff.longitude,
+              distanceKm: dropoff.routedDistanceMeters?.value
+                ? Number((dropoff.routedDistanceMeters.value / 1000).toFixed(1))
+                : null,
+            }
+          : null,
+      });
+    }
+
+    return new Response(
+      JSON.stringify({
+        status: "success",
+        activeCount: activeTrips.length,
+        trips: activeTrips,
+      }),
+      {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      }
+    );
   } catch (err) {
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
