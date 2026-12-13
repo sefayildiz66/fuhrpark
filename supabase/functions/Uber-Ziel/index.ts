@@ -13,6 +13,11 @@ async function caller(req: Request, body: any): Promise<{ kind: "driver"; name: 
     if (!error && data?.name) return { kind: "driver", name: String(data.name) };
     return null;
   }
+  const cron = req.headers.get("x-cron-secret");
+  if (cron) {
+    const { data } = await admin.from("app_secrets").select("value").eq("key", "cron_secret").maybeSingle();
+    return data?.value && cron === data.value ? { kind: "full" } : null;
+  }
   const auth = req.headers.get("Authorization") || "";
   const jwt = auth.replace(/^Bearer\s+/i, "");
   if (!jwt) return null;
@@ -46,10 +51,21 @@ async function getCookie(): Promise<{ cookie: string | null; source: string }> {
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
 };
 
+// Adressen kurz zwischenspeichern, damit nicht jede Aktualisierung neu nachschlägt
+const addrCache = new Map<string, { a: string; t: number }>();
 async function getAddress(lat: number, lon: number): Promise<string> {
+  const k = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  const hit = addrCache.get(k);
+  if (hit && Date.now() - hit.t < 30 * 60 * 1000) return hit.a;
+  const a = await lookupAddress(lat, lon);
+  if (addrCache.size > 500) addrCache.clear();
+  addrCache.set(k, { a, t: Date.now() });
+  return a;
+}
+async function lookupAddress(lat: number, lon: number): Promise<string> {
   // 1. Oncelik: ArcGIS (Hizli ve sokak/kapi no cok dogru)
   try {
     const res = await fetch(
@@ -164,6 +180,30 @@ serve(async (req) => {
       return reply({ status: "error", error: authFail || !raw ? "uber_auth" : "uber_api", http: response.status, source });
     }
     const locations = Array.isArray(raw.data.driverLocations) ? raw.data.driverLocations : [];
+    // Uber liefert alle Fahrer der Flotte, auch offline -> nur wirklich online zählen
+    const isOnline = (d: any) => d?.driverStatus === "MONITORING_SUPPLY_STATUS_ONLINE" ||
+      (!!d?.supplyActivityState && d.supplyActivityState !== "SUPPLY_ACTIVITY_STATE_OFFLINE");
+
+    // Chef-Ansicht: alle Uber-Fahrer, die gerade online sind, mit Status (Ziel nur bei laufender Fahrt)
+    if (who.kind === "full" && reqBody?.mode === "live") {
+      const drivers = await Promise.all(locations.map(async (d: any) => {
+        const wps = d?.waypointsLocation || [];
+        const dropoff = wps.find((w: any) => w.checkpointType === "CHECKPOINT_TYPE_DROPOFF");
+        const pickup = wps.find((w: any) => w.checkpointType === "CHECKPOINT_TYPE_PICKUP");
+        return {
+          driverId: d?.driverId?.value || "",
+          name: `${d?.driverMetadata?.name?.firstName || ""} ${d?.driverMetadata?.name?.lastName || ""}`.trim(),
+          plate: d?.vehicleMetadata?.licensePlate?.number || "",
+          activity: d?.supplyActivityState || "",
+          status: d?.driverStatus || "",
+          online: isOnline(d),
+          trip: wps.length > 0,
+          to: dropoff ? await getAddress(dropoff.latitude, dropoff.longitude) : null,
+          from: pickup ? await getAddress(pickup.latitude, pickup.longitude) : null,
+        };
+      }));
+      return reply({ status: "success", source, at: new Date().toISOString(), drivers });
+    }
 
     const activeTrips = [];
 
@@ -219,7 +259,8 @@ serve(async (req) => {
       JSON.stringify({
         status: "success",
         source,
-        online: locations.length,
+        online: locations.filter(isOnline).length,
+        total: locations.length,
         activeCount: activeTrips.length,
         trips: activeTrips,
       }),
