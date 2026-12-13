@@ -25,6 +25,9 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:99px;background:var(--card);font-size:14px;font-weight:600}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--mut)}
 .pill.ok .dot{background:var(--acc)}.pill.ride .dot{background:var(--warn)}.pill.off .dot{background:var(--red)}
+.tag{display:inline-block;padding:3px 9px;border-radius:8px;font-size:12px;font-weight:800;letter-spacing:.5px;margin-bottom:8px}
+.tag.bolt{background:#34d186;color:#0b1a12}
+.tag.uber{background:#fff;color:#111}
 /* PIN */
 .pin{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:30px}
 .pin h1{font-size:22px;margin:0 0 4px}.pin p{color:var(--mut);margin:0}
@@ -63,18 +66,28 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 <div class="wrap" id="app"></div>
 <script>
 const FN = 'https://kckxddllyfuhzchdqxyx.supabase.co/functions/v1/bolt-ziel';
+const UBER_FN = 'https://kckxddllyfuhzchdqxyx.supabase.co/functions/v1/Uber-Ziel';
 const RPC = 'https://kckxddllyfuhzchdqxyx.supabase.co/rest/v1/rpc/ziel_poll';
 const KEY = 'sb_publishable_BQMlmkgUgvmkP1gQcDaoEQ_6C-dEgP7';
 const POLL_MS = 3000;
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const normName = s => String(s || '')
+  .replace(/ı/g, 'i').replace(/İ/g, 'I')
+  .replace(/ş/g, 's').replace(/Ş/g, 'S')
+  .replace(/ğ/g, 'g').replace(/Ğ/g, 'G')
+  .replace(/ü/g, 'u').replace(/Ü/g, 'U')
+  .replace(/ö/g, 'o').replace(/Ö/g, 'O')
+  .replace(/ç/g, 'c').replace(/Ç/g, 'C')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
 };
 let TOKEN = store.get('ziel_token'), NAME = store.get('ziel_name') || '';
-let timer = null, lastRef = null, lastData = null, failCount = 0, wake = null, actx = null;
+let timer = null, lastRef = null, lastUberRef = null, lastData = null, lastUber = null, failCount = 0, wake = null, actx = null;
 
 async function call(action, body = {}) {
   const r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: 'Bearer ' + KEY }, body: JSON.stringify({ action, ...body }) });
@@ -82,9 +95,19 @@ async function call(action, body = {}) {
   return r.json();
 }
 
-// Laufende Abfrage über die Datenbank (zählt nicht als Funktionsaufruf, beliebig viele Fahrer)
 async function pollRpc() {
   const r = await fetch(RPC, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: KEY }, body: JSON.stringify({ p_token: TOKEN }) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+async function pollUber() {
+  if (!NAME) return null;
+  const r = await fetch(UBER_FN, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: 'Bearer ' + KEY },
+    body: JSON.stringify({ driverName: normName(NAME) })
+  });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
@@ -138,12 +161,12 @@ function viewPin(msg) {
       const r = await call('login', { pin: p });
       if (r.error) {
         $('#dots').classList.remove('shake'); void $('#dots').offsetWidth; $('#dots').classList.add('shake');
-        $('.pin p').textContent = r.error === 'locked' ? 'Zu viele Versuche – bitte 10 Minuten warten' : 'PIN falsch';
+        $('.pin p').textContent = r.error === 'locked' ? 'Zu viele Versuche, bitte 10 Minuten warten' : 'PIN falsch';
         return;
       }
       TOKEN = r.token; NAME = r.name; store.set('ziel_token', TOKEN); store.set('ziel_name', NAME);
       unlockAudio(); keepAwake(); viewMain(); poll();
-    } catch { $('.pin p').textContent = 'Keine Verbindung – nochmal versuchen'; }
+    } catch { $('.pin p').textContent = 'Keine Verbindung, nochmal versuchen'; }
   };
   $('#keys').onclick = e => {
     const b = e.target.closest('[data-k]'); if (!b) return;
@@ -172,7 +195,13 @@ const STATE = {
   driving_with_client: ['Fahrt läuft', 'ride'], arrived_to_destination: ['Am Ziel', 'ride'], finished: ['Fahrt beendet', 'end'],
   v1_has_order: ['Auftrag', 'go'], v1_busy: ['Im Auftrag', 'ride']
 };
-const DRV = { waiting: ['Online – wartet', 'ok'], on_ride: ['Im Auftrag', 'ride'], on_break: ['Pause', ''] };
+const UBER_STATE = {
+  SUPPLY_ACTIVITY_STATE_EN_ROUTE_TO_PICKUP: 'Uber: Fahrt zur Abholung',
+  SUPPLY_ACTIVITY_STATE_AT_PICKUP: 'Uber: Beim Kunden',
+  SUPPLY_ACTIVITY_STATE_EN_ROUTE_TO_DROPOFF: 'Uber: Fahrt zum Ziel',
+  SUPPLY_ACTIVITY_STATE_AT_DROPOFF: 'Uber: Am Ziel'
+};
+const DRV = { waiting: ['Online, wartet', 'ok'], on_ride: ['Im Auftrag', 'ride'], on_break: ['Pause', ''] };
 
 function km(a, b) {
   if (a?.lat == null || b?.lat == null) return null;
@@ -180,7 +209,6 @@ function km(a, b) {
   const h = Math.sin(dLa / 2) ** 2 + Math.cos(t(a.lat)) * Math.cos(t(b.lat)) * Math.sin(dLo / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-// Echte Fahrstrecke über Straßen (OSRM), einmal pro Auftrag; bis dahin bzw. bei Fehler Luftlinie
 const routeCache = {};
 function routeKm(o, pts) {
   const key = (o.ref || '') + '|' + pts.map(p => p.lat + ',' + p.lng).join(';');
@@ -190,11 +218,10 @@ function routeKm(o, pts) {
   const coords = pts.map(p => p.lng + ',' + p.lat).join(';');
   fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=false`)
     .then(r => r.json())
-    .then(j => { if (j.code === 'Ok' && j.routes?.[0]) { routeCache[key].km = j.routes[0].distance / 1000; if (lastData) render(lastData); } })
+    .then(j => { if (j.code === 'Ok' && j.routes?.[0]) { routeCache[key].km = j.routes[0].distance / 1000; renderAll(); } })
     .catch(() => {});
   return null;
 }
-// Bolt liefert den Ortsnamen manchmal in anderer Sprache (z. B. „Bécs“ = Wien)
 const fixCity = a => String(a ?? '').replace(/(^|[\s,])(Bécs|Beč|Viena|Vienne|Vienna|Wiedeń|Vídeň|Вена|Viyana)(?=$|[\s,])/gu, '$1Wien');
 function splitAddr(a) {
   if (!a) return ['', ''];
@@ -210,26 +237,28 @@ function money(p) {
   const n = Number(p.amount); if (isNaN(n)) return '';
   try { return new Intl.NumberFormat('de-AT', { style: 'currency', currency: p.currency || 'EUR' }).format(n); } catch { return n.toFixed(2) + ' ' + (p.currency || ''); }
 }
-const mapUrl = s => s.lat != null ? `https://maps.apple.com/?daddr=${s.lat},${s.lng}&dirflg=d` : `https://maps.apple.com/?daddr=${encodeURIComponent(s.address || '')}`;
-const gmapUrl = s => s.lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}` : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(s.address || '')}`;
+const mapUrl = s => s.lat != null ? `https://maps.apple.com/?daddr=${s.lat},${s.lng ?? s.lon}&dirflg=d` : `https://maps.apple.com/?daddr=${encodeURIComponent(s.address || '')}`;
+const gmapUrl = s => s.lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng ?? s.lon}` : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(s.address || '')}`;
 
-function render(d) {
-  const pill = $('#pill'); if (!pill) return;
-  const o = d.order;
-  let pillTx, cls;
-  if (!d.online) { pillTx = 'Offline bei Bolt'; cls = 'off'; }
-  else if (o && STATE[o.state]) [pillTx, cls] = STATE[o.state];
-  else [pillTx, cls] = DRV[d.state] || ['Online', 'ok'];
-  pill.className = 'pill ' + (cls === 'req' || cls === 'go' ? 'ok' : cls);
-  $('#ptx').textContent = pillTx;
-  $('#upd').textContent = d.at ? 'Stand ' + new Date(d.at).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + (d.stale ? ' (alt)' : '') : '';
+function renderUberCard(u) {
+  const drop = u.dropoff;
+  const pick = u.pickup;
+  const [dMain, dSub] = splitAddr(drop?.address);
+  return `
+    <div class="card">
+      <div class="tag uber">UBER</div>
+      <div class="lbl">🏁 Ziel</div>
+      <div class="dest">${drop ? (dMain ? esc(dMain) : 'Adresse unbekannt') + (dSub ? `<small>${esc(dSub)}</small>` : '') : 'Kein Ziel angegeben'}</div>
+      <div class="meta">
+        ${drop?.distanceKm != null ? `<div>Strecke<b>${String(drop.distanceKm).replace('.', ',')} km</b></div>` : ''}
+        ${pick?.distanceKm != null && u.status === 'SUPPLY_ACTIVITY_STATE_EN_ROUTE_TO_PICKUP' ? `<div>Abholung<b>${String(pick.distanceKm).replace('.', ',')} km</b></div>` : ''}
+      </div>
+      ${drop ? `<div class="btns"><a class="btn pri" href="${mapUrl(drop)}">Apple Karten</a><a class="btn" href="${gmapUrl(drop)}">Google Maps</a></div>` : ''}
+    </div>
+    ${pick ? `<div class="card"><div class="lbl">📍 Uber Abholung</div><div class="pick">${esc(fixCity(pick.address) || 'Adresse unbekannt')}</div></div>` : ''}`;
+}
 
-  const body = $('#body');
-  if (!o || ['finished', 'client_cancelled', 'driver_rejected', 'driver_did_not_respond', 'client_did_not_show', 'no_taxi_provided', 'payment_booking_failed'].includes(o.state)) {
-    const why = o && o.state !== 'finished' ? '<div class="msg">Letzter Auftrag wurde storniert / nicht angenommen.</div>' : '';
-    body.innerHTML = `<div class="idle"><div class="big">${d.online ? '🚕' : '💤'}</div>${d.online ? 'Kein Auftrag gerade.<br>Sobald eine Anfrage kommt, siehst du hier das Ziel.' : 'Du bist bei Bolt nicht online.<br>Geh in der Bolt-Fahrer-App online.'}${why}</div>`;
-    return;
-  }
+function renderBoltCard(o) {
   const stops = o.stops || [];
   const pick = stops.find(s => s.type === 'pickup');
   const drops = stops.filter(s => s.type === 'dropoff');
@@ -241,8 +270,9 @@ function render(d) {
   const distLbl = road != null ? 'Strecke' : 'Luftlinie';
   const [dMain, dSub] = splitAddr(drop?.address);
   const isReq = STATE[o.state]?.[1] === 'req';
-  body.innerHTML = `${isReq ? '<div class="banner">NEUE ANFRAGE</div>' : ''}
+  return `${isReq ? '<div class="banner">NEUE ANFRAGE (BOLT)</div>' : ''}
     <div class="card ${isReq ? 'req' : ''}">
+      <div class="tag bolt">BOLT</div>
       <div class="lbl">🏁 Ziel</div>
       <div class="dest">${drop ? (dMain ? esc(dMain) : 'Adresse unbekannt') + (dSub ? `<small>${esc(dSub)}</small>` : '') : 'Kunde hat kein Ziel angegeben'}</div>
       <div class="meta">
@@ -253,25 +283,75 @@ function render(d) {
       ${ways.length ? `<div style="margin-top:12px">${ways.map(w => `<div class="stop">➕ Zwischenstopp: ${esc(w.address || 'ohne Adresse')}</div>`).join('')}</div>` : ''}
       ${drop && !isReq ? `<div class="btns"><a class="btn pri" href="${mapUrl(drop)}">Apple Karten</a><a class="btn" href="${gmapUrl(drop)}">Google Maps</a></div>` : ''}
     </div>
-    ${pick ? `<div class="card"><div class="lbl">📍 Abholung</div><div class="pick">${esc(fixCity(pick.address) || 'Adresse unbekannt')}</div></div>` : ''}`;
+    ${pick ? `<div class="card"><div class="lbl">📍 Bolt Abholung</div><div class="pick">${esc(fixCity(pick.address) || 'Adresse unbekannt')}</div></div>` : ''}`;
+}
+
+function renderAll() {
+  const pill = $('#pill'); if (!pill) return;
+  const d = lastData || {};
+  const u = lastUber;
+  const o = d.order;
+  const boltActive = o && !['finished', 'client_cancelled', 'driver_rejected', 'driver_did_not_respond', 'client_did_not_show', 'no_taxi_provided', 'payment_booking_failed'].includes(o.state);
+
+  let pillTx = 'Online', cls = 'ok';
+  if (u) {
+    pillTx = UBER_STATE[u.status] || 'Uber: Im Auftrag';
+    cls = 'ride';
+  } else if (boltActive && STATE[o.state]) {
+    [pillTx, cls] = STATE[o.state];
+  } else if (d.online) {
+    [pillTx, cls] = DRV[d.state] || ['Online', 'ok'];
+  } else if (d.error === 'not_linked') {
+    pillTx = 'Uber bereit';
+    cls = 'ok';
+  } else {
+    pillTx = 'Wartet (Uber & Bolt)';
+    cls = 'ok';
+  }
+
+  pill.className = 'pill ' + (cls === 'req' || cls === 'go' ? 'ok' : cls);
+  $('#ptx').textContent = pillTx;
+  $('#upd').textContent = 'Stand ' + new Date().toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  const body = $('#body');
+  let html = '';
+  if (u) html += renderUberCard(u);
+  if (boltActive) html += renderBoltCard(o);
+
+  if (html) {
+    body.innerHTML = html;
+  } else {
+    const why = o && o.state !== 'finished' ? '<div class="msg">Letzter Bolt-Auftrag wurde storniert / nicht angenommen.</div>' : '';
+    body.innerHTML = `<div class="idle"><div class="big">🚕</div>Kein aktiver Auftrag (Uber & Bolt).<br>Sobald eine Fahrt startet, siehst du hier sofort das Ziel.${why}</div>`;
+  }
 }
 
 async function poll() {
   stop();
   if (!TOKEN || document.visibilityState !== 'visible') return;
   try {
-    const d = await pollRpc();
+    const [boltRes, uberRes] = await Promise.allSettled([pollRpc(), pollUber()]);
     failCount = 0;
-    if (d.error === 'session') { TOKEN = null; store.set('ziel_token', null); return viewPin('Bitte neu anmelden'); }
-    if (!$('#pill')) viewMain();
-    if (d.error === 'not_linked') { $('#body').innerHTML = `<div class="idle"><div class="big">🔗</div>Dein Konto ist noch nicht mit Bolt verknüpft.<br>Bitte gib dem Chef Bescheid.</div>`; $('#ptx').textContent = 'Nicht verknüpft'; }
-    else if (d.error === 'not_configured') { $('#body').innerHTML = `<div class="idle"><div class="big">⚙️</div>Bolt-Zugang ist noch nicht eingerichtet.<br>Bitte gib dem Chef Bescheid.</div>`; $('#ptx').textContent = 'Nicht eingerichtet'; }
-    else if (d.error) { $('#ptx').textContent = 'Bolt antwortet nicht'; }
-    else {
+
+    if (boltRes.status === 'fulfilled') {
+      const d = boltRes.value;
+      if (d.error === 'session') { TOKEN = null; store.set('ziel_token', null); return viewPin('Bitte neu anmelden'); }
+      lastData = d;
       const ref = d.order && STATE[d.order.state]?.[1] !== 'end' ? d.order.ref : null;
       if (ref && ref !== lastRef) beep();
-      lastRef = ref; lastData = d; render(d);
+      lastRef = ref;
     }
+
+    if (uberRes.status === 'fulfilled' && uberRes.value?.status === 'success') {
+      const trip = uberRes.value.trips?.[0] || null;
+      const uRef = trip ? `${trip.dropoff?.lat},${trip.dropoff?.lon}` : null;
+      if (uRef && uRef !== lastUberRef) beep();
+      lastUberRef = uRef;
+      lastUber = trip;
+    }
+
+    if (!$('#pill')) viewMain();
+    renderAll();
   } catch {
     failCount++;
     if ($('#ptx')) $('#ptx').textContent = 'Keine Verbindung…';
