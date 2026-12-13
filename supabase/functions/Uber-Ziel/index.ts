@@ -49,6 +49,24 @@ async function getAddress(lat: number, lon: number): Promise<string> {
   return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
 }
 
+// Isim karsilastirma: Turkce harfler sadelesir, buyuk/kucuk harf ve ad sirasi onemsiz
+const fold = (s: unknown) => String(s ?? "")
+  .replace(/[ıİ]/g, "i").replace(/[şŞ]/g, "s").replace(/[ğĞ]/g, "g")
+  .replace(/[üÜ]/g, "u").replace(/[öÖ]/g, "o").replace(/[çÇ]/g, "c")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/[^a-z]+/g, " ").trim();
+const tokens = (s: unknown) => fold(s).split(" ").filter((t) => t.length > 1);
+function nameMatches(local: string, uber: string) {
+  const L = tokens(local), U = tokens(uber);
+  if (!L.length || !U.length) return false;
+  const common = L.filter((t) => U.includes(t)).length;
+  const need = Math.min(2, L.length);
+  return common >= need && (common === L.length || U.every((t) => L.includes(t)));
+}
+
+const reply = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -70,7 +88,7 @@ serve(async (req) => {
       try {
         const reqBody = await req.json();
         filterDriverId = reqBody?.driverId || "";
-        filterDriverName = (reqBody?.driverName || "").toLowerCase().trim();
+        filterDriverName = String(reqBody?.driverName || "").trim();
       } catch {
         // Bos body gelirse sorun degil
       }
@@ -100,8 +118,17 @@ serve(async (req) => {
       }
     );
 
-    const raw = await response.json();
-    const locations = raw?.data?.driverLocations || [];
+    // Uber'in cevabini kontrol et: cookie gecersizse ya da hata varsa uygulamaya bildir
+    const text = await response.text();
+    let raw: any = null;
+    try { raw = JSON.parse(text); } catch { /* HTML = genelde giris sayfasi */ }
+    const authFail = response.status === 401 || response.status === 403 ||
+      (!raw && /login|sign in|anmelden|auth/i.test(text));
+    if (!response.ok || !raw || !raw.data || raw.error || raw.status === "failure") {
+      console.error("uber", response.status, text.slice(0, 300));
+      return reply({ status: "error", error: authFail || !raw ? "uber_auth" : "uber_api", http: response.status });
+    }
+    const locations = Array.isArray(raw.data.driverLocations) ? raw.data.driverLocations : [];
 
     const activeTrips = [];
 
@@ -112,7 +139,7 @@ serve(async (req) => {
       const fullName = `${firstName} ${lastName}`.trim();
 
       if (filterDriverId && driverId !== filterDriverId) continue;
-      if (filterDriverName && !fullName.toLowerCase().includes(filterDriverName)) continue;
+      if (filterDriverName && !nameMatches(filterDriverName, fullName)) continue;
 
       const waypoints = d?.waypointsLocation || [];
       if (waypoints.length === 0) continue;
@@ -156,6 +183,7 @@ serve(async (req) => {
     return new Response(
       JSON.stringify({
         status: "success",
+        online: locations.length,
         activeCount: activeTrips.length,
         trips: activeTrips,
       }),
@@ -165,9 +193,7 @@ serve(async (req) => {
       }
     );
   } catch (err) {
-    return new Response(JSON.stringify({ error: err.message }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    console.error("uber-ziel", err);
+    return reply({ status: "error", error: "server", message: (err as Error)?.message || String(err) });
   }
 });
