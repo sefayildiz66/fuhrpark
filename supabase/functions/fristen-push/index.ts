@@ -1,6 +1,6 @@
 // YILDIZ TAXI – Fristen-Erinnerung per Push
 // Aufruf 1: stündlich vom Cron (Header x-cron-secret) -> sendet zur eingestellten Stunde
-// Aufruf 1b: alle 10 Minuten vom Cron mit { mode: "uber" } -> prüft das Uber-Cookie, Push wenn abgelaufen
+// Aufruf 1b: alle 10 Minuten vom Cron mit { mode: "uber" } -> prüft das Uber-Cookie und falsche PIN-Versuche, Push bei Problemen
 // Aufruf 2: aus der App (angemeldeter Chef) -> Test / aktuelle Erinnerung sofort
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -110,6 +110,21 @@ async function uberWatch(db: any) {
   return { uber: state, ...(await sendAll(db, subs || [], msg)) };
 }
 
+// Viele falsche PIN-Versuche in der Ziel-App -> Chef warnen
+// deno-lint-ignore no-explicit-any
+async function pinWatch(db: any) {
+  const { data: a, error } = await db.rpc("pin_alert_check");
+  if (error) throw error;
+  if (!a?.send) return { pin: "ok" };
+  const msg = {
+    title: "🚨 Falsche PIN-Versuche in der Ziel-App",
+    body: `${a.recent} Fehlversuche in 15 Min., ${a.today} in 24 Std.${a.locked ? " Anmeldung ist vorübergehend gesperrt." : ""}\nWenn das kein Fahrer war: PINs in Stammdaten → Bolt-Ziel ändern.`,
+    url: APP_URL,
+  };
+  const { data: subs } = await db.from("push_subscriptions").select("*");
+  return { pin: "alert", ...(await sendAll(db, subs || [], msg)) };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
@@ -124,7 +139,10 @@ Deno.serve(async (req) => {
     const cronHeader = req.headers.get("x-cron-secret");
     if (cronHeader) {
       if (cronHeader !== S.cron_secret) return json({ error: "forbidden" }, 403);
-      if (body.mode === "uber") return json(await uberWatch(db));
+      if (body.mode === "uber") {
+        const [u, p] = await Promise.allSettled([uberWatch(db), pinWatch(db)]);
+        return json({ uber: u.status === "fulfilled" ? u.value : String(u.reason), pin: p.status === "fulfilled" ? p.value : String(p.reason) });
+      }
       const { data: st } = await db.from("settings").select("reminder_hour").eq("id", 1).maybeSingle();
       const hour = st?.reminder_hour ?? 8;
       if (!body.force && viennaNow().hour !== hour) return json({ skipped: "not reminder hour", now: viennaNow(), hour });

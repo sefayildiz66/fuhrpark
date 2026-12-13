@@ -1,0 +1,10 @@
+-- Sicherheits-Härtung (Supabase-Migration security_hardening), 13.12.2026
+-- 1) ziel_login: höchstens 10 falsche PINs pro Stunde und 30 pro Tag (alle Fahrer zusammen), danach 'locked'
+-- 2) set_driver_pin: PIN ändern/löschen beendet alle offenen Ziel-Anmeldungen dieses Fahrers
+-- 3) Trigger drivers_end_sessions: Fahrer deaktiviert -> Anmeldungen sofort beendet
+-- 4) fuhrpark_private.security_alerts + public.pin_alert_check() (nur service_role):
+--    ab 5 Fehlversuchen in 15 Min. oder bei Sperre -> Push an den Chef (höchstens alle 2 Std.),
+--    geprüft alle 10 Min. vom Cron-Job 'uber-cookie-check' über fristen-push
+-- 5) public.uber_tokens: alle Rechte für anon/authenticated entzogen
+-- 6) app_secrets: vapid_subject (Absender-Adresse für Push) und uber_org_id liegen nicht mehr im Code
+-- Vollständige Definitionen: siehe Supabase-Projekt yildiz-fuhrpark, Migration security_hardening
