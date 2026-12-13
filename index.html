@@ -946,7 +946,12 @@ async function uberCheck() {
 }
 function uberStatusHtml(r, st) {
   const when = st?.updated_at ? new Date(st.updated_at).toLocaleString('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-  const src = r.source === 'app' && st?.configured ? `<br>Cookie eingefügt am ${esc(when)}` : r.source === 'secret' ? '<br>Cookie kommt noch aus Supabase – ab dem ersten Einfügen hier wird dieses verwendet.' : '';
+  const dur = sec => { sec = Number(sec); if (!sec || sec < 0) return ''; const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.round(sec % 3600 / 60); return d ? `${d} Tag${d === 1 ? '' : 'e'}${h ? ` ${h} Std.` : ''}` : h ? `${h} Std.` : `${m} Min.`; };
+  const since = st?.ok_since ? dur((Date.now() - new Date(st.ok_since).getTime()) / 1000) : '';
+  const src = (r.source === 'app' && st?.configured ? `<br>Cookie eingefügt am ${esc(when)}` : r.source === 'secret' ? '<br>Cookie kommt noch aus Supabase – ab dem ersten Einfügen hier wird dieses verwendet.' : '')
+    + (since && r.status === 'success' ? `<br>Läuft seit ca. ${since}` : '')
+    + (st?.last_lifetime_sec ? `<br>Letztes Cookie hielt ca. ${dur(st.last_lifetime_sec)}` : '')
+    + '<br>🔔 Wird alle 10 Minuten geprüft – bei Ablauf kommt eine Push-Nachricht.';
   if (r.status === 'success') return `✅ Verbunden – <b>${Number(r.online) || 0}</b> Uber-Fahrer online${r.activeCount ? ` · ${r.activeCount} im Auftrag` : ''}${src}`;
   if (r.error === 'uber_auth') return `❌ <b>Uber-Cookie abgelaufen oder ungültig.</b> Bitte unten ein neues einfügen.${src}`;
   return `⚠️ Uber antwortet gerade nicht (${esc(r.error || 'Fehler')}). Später nochmal prüfen.${src}`;

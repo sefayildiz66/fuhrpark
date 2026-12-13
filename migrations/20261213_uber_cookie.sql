@@ -63,3 +63,11 @@ end $$;
 
 revoke execute on function public.uber_cookie_set(text), public.uber_cookie_revert() from public, anon, authenticated;
 grant execute on function public.uber_cookie_set(text), public.uber_cookie_revert() to authenticated;
+
+-- Nachtrag (Migration uber_cookie_watch): Überwachung alle 10 Minuten, Push bei Ablauf
+-- Spalten ok_since, failed_at, alerted_at, last_check_at, last_lifetime_sec in fuhrpark_private.uber_config
+-- public.uber_watch_report(p_state text) -> { send, failed_at, lifetime_sec } (nur service_role)
+--   'ok'   : ok_since setzen, Fehlerstatus löschen
+--   'auth' : failed_at setzen, Haltedauer merken, Push höchstens alle 6 Stunden
+-- uber_cookie_set setzt die Überwachung zurück; uber_status liefert zusätzlich ok_since, failed_at, last_check_at, last_lifetime_sec
+-- Cron-Job 'uber-cookie-check' (*/10 * * * *): POST fristen-push mit {"mode":"uber"} und x-cron-secret
