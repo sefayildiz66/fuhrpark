@@ -29,6 +29,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .logo.sm{display:inline-block;width:20px;height:20px;border-radius:5px;margin:0 6px 0 0;vertical-align:-4px}
 .logo.xs{display:inline-block;width:20px;height:20px;border-radius:5px;margin:0}
 .logo[hidden]{display:none}
+.hint{font-size:13px;color:var(--mut);margin-top:6px}
 .banner .logo.sm{width:24px;height:24px;vertical-align:-4px;margin-right:8px}
 /* PIN */
 .pin{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:30px}
@@ -284,13 +285,14 @@ function renderUberCard(u) {
       ${LOGO.uber}
       <div class="lbl">🏁 Ziel</div>
       <div class="dest">${drop ? (dMain ? esc(dMain) : 'Adresse unbekannt') + (dSub ? `<small>${esc(dSub)}</small>` : '') : 'Kein Ziel angegeben'}</div>
+      ${drop?.approx ? '<div class="hint">Hausnummer ungefähr – die Karten-Buttons führen zum genauen Punkt</div>' : ''}
       <div class="meta">
         ${drop?.distanceKm != null ? `<div>Strecke<b>${String(drop.distanceKm).replace('.', ',')} km</b></div>` : ''}
         ${pick?.distanceKm != null && u.status === 'SUPPLY_ACTIVITY_STATE_EN_ROUTE_TO_PICKUP' ? `<div>Abholung<b>${String(pick.distanceKm).replace('.', ',')} km</b></div>` : ''}
       </div>
       ${drop ? `<div class="btns"><a class="btn pri" href="${mapUrl(drop)}">Apple Karten</a><a class="btn" href="${gmapUrl(drop)}">Google Maps</a></div>` : ''}
     </div>
-    ${pick ? `<div class="card"><div class="lbl">${LOGO_SM.uber}Abholung</div><div class="pick">${esc(fixCity(pick.address) || 'Adresse unbekannt')}</div></div>` : ''}`;
+    ${pick ? `<div class="card"><div class="lbl">${LOGO_SM.uber}Abholung</div><div class="pick">${esc(fixCity(pick.address) || 'Adresse unbekannt')}</div>${pick.approx ? '<div class="hint">Hausnummer ungefähr</div>' : ''}</div>` : ''}`;
 }
 
 function renderBoltCard(o) {

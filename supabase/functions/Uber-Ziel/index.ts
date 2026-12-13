@@ -124,6 +124,39 @@ function nameMatches(local: string, uber: string) {
   return common >= need && (common === L.length || U.every((t) => L.includes(t)));
 }
 
+// Hat Uber selbst eine Adresse mitgeschickt? (genauer als Nachschlagen über Koordinaten)
+function uberText(w: any): string | null {
+  const hits: [number, string][] = [];
+  const walk = (o: any, depth: number) => {
+    if (!o || typeof o !== "object" || depth > 3) return;
+    for (const [k, v] of Object.entries(o)) {
+      if (typeof v === "string" && v.trim().length > 3 && /[A-Za-zÄÖÜäöüß]/.test(v) && !/^[A-Z_]+$/.test(v)) {
+        const prio = /formatted.?address|full.?address/i.test(k) ? 0 : /address/i.test(k) ? 1 : /title|label|description/i.test(k) ? 2 : -1;
+        if (prio >= 0) hits.push([prio, v.trim()]);
+      } else if (typeof v === "object") walk(v, depth + 1);
+    }
+  };
+  walk(w, 0);
+  hits.sort((a, b) => a[0] - b[0]);
+  return hits[0]?.[1] || null;
+}
+// Feldnamen (ohne Inhalte) einmal ins Protokoll schreiben, damit man sieht, was Uber liefert
+let shapeLogged = false;
+function logShape(w: any) {
+  if (shapeLogged || !w) return;
+  const shape = (o: any, d = 0): any => o && typeof o === "object" && d < 3
+    ? Object.fromEntries(Object.keys(o).map((k) => [k, typeof o[k] === "object" ? shape(o[k], d + 1) : typeof o[k]])) : typeof o;
+  console.log("uber_waypoint_fields", JSON.stringify(shape(w)));
+  shapeLogged = true;
+}
+async function place(w: any) {
+  if (!w) return { address: null, approx: false };
+  logShape(w);
+  const t = uberText(w);
+  if (t) return { address: t, approx: false };
+  return { address: await getAddress(w.latitude, w.longitude), approx: true };
+}
+
 const reply = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
@@ -198,8 +231,8 @@ serve(async (req) => {
           status: d?.driverStatus || "",
           online: isOnline(d),
           trip: wps.length > 0,
-          to: dropoff ? await getAddress(dropoff.latitude, dropoff.longitude) : null,
-          from: pickup ? await getAddress(pickup.latitude, pickup.longitude) : null,
+          to: (await place(dropoff)).address,
+          from: (await place(pickup)).address,
         };
       }));
       return reply({ status: "success", source, at: new Date().toISOString(), drivers });
@@ -222,10 +255,7 @@ serve(async (req) => {
       const pickup = waypoints.find((w: any) => w.checkpointType === "CHECKPOINT_TYPE_PICKUP");
       const dropoff = waypoints.find((w: any) => w.checkpointType === "CHECKPOINT_TYPE_DROPOFF");
 
-      const [pickupAddress, dropoffAddress] = await Promise.all([
-        pickup ? getAddress(pickup.latitude, pickup.longitude) : Promise.resolve(null),
-        dropoff ? getAddress(dropoff.latitude, dropoff.longitude) : Promise.resolve(null),
-      ]);
+      const [pk, dr] = await Promise.all([place(pickup), place(dropoff)]);
 
       activeTrips.push({
         driverId,
@@ -234,7 +264,8 @@ serve(async (req) => {
         status: d?.supplyActivityState || d?.driverStatus || "",
         pickup: pickup
           ? {
-              address: pickupAddress,
+              address: pk.address,
+              approx: pk.approx,
               lat: pickup.latitude,
               lon: pickup.longitude,
               distanceKm: pickup.routedDistanceMeters?.value
@@ -244,7 +275,8 @@ serve(async (req) => {
           : null,
         dropoff: dropoff
           ? {
-              address: dropoffAddress,
+              address: dr.address,
+              approx: dr.approx,
               lat: dropoff.latitude,
               lon: dropoff.longitude,
               distanceKm: dropoff.routedDistanceMeters?.value
