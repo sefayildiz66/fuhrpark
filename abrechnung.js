@@ -89,6 +89,23 @@ function uberSource(u) {
     source: 'Uber Fleet Hub (direkt)' + (when ? ' · Abruf ' + when + ' Uhr' : ''), note: notes.join(' ') };
 }
 
+// Bolt kommt direkt aus der Bolt Fleet API v1 (Edge Function bolt-umsatz)
+async function boltWeek(week) {
+  try {
+    const { data, error } = await sb.functions.invoke('bolt-umsatz', { body: { week } });
+    if (error || !data || !Array.isArray(data.rows) || !['success','stale'].includes(data.status)) return { error: data?.error || 'error' };
+    return data;
+  } catch { return { error: 'error' }; }
+}
+
+function boltSource(b) {
+  const when = b.asOf ? new Intl.DateTimeFormat('de-AT',{timeZone:'Europe/Vienna',dateStyle:'short',timeStyle:'short'}).format(new Date(b.asOf)) : '';
+  const notes = ['Wien, Montag 00:00 bis Montag 00:00. Netto = net_earnings der Fahrten, bar = Fahrpreis der Barfahrten (Bolt for Business zählt nicht als bar).'];
+  if (!b.final) notes.push('Woche noch offen – Zwischenstand.');
+  if (b.status === 'stale') notes.push('Bolt gerade nicht erreichbar – letzter gespeicherter Stand.');
+  return { rows: b.rows, partial: !b.final, source: 'Bolt Fleet API (direkt)' + (when ? ' · Abruf ' + when + ' Uhr' : ''), note: notes.join(' ') };
+}
+
 // Taxi 40100 kommt direkt aus dem Unternehmerportal (Edge Function taxi40100)
 async function taxiWeek(week) {
   try {
@@ -186,11 +203,14 @@ async function viewAbrechnung(main) {
     range.textContent = fmtD(week) + ' bis ' + fmtD(addDays(week, 6));
     result.innerHTML = '<div class="card">Berichte werden geladen …</div>';
     try {
-      const [floot, uber, taxi] = await Promise.all([flootWeek(week).catch(() => null), uberWeek(week), taxiWeek(week)]);
+      const [floot, uber, taxi, bolt] = await Promise.all([flootWeek(week).catch(() => null), uberWeek(week), taxiWeek(week), boltWeek(week)]);
       if (request !== requestNumber || !result.isConnected) return;
-      if (!floot && !uber.rows && !taxi.rows) throw Error();
-      const data = floot || { week, sources: {}, notices: ['Floot-Berichte (Bolt, myPOS) konnten nicht geladen werden.'] };
+      if (!floot && !uber.rows && !taxi.rows && !bolt.rows) throw Error();
+      const data = floot || { week, sources: {}, notices: ['Floot-Bericht (myPOS) konnte nicht geladen werden.'] };
       data.notices = [...(data.notices || [])];
+      if (bolt.rows) data.sources.bolt = boltSource(bolt);
+      else if (bolt.error !== 'BOLT_NOT_CONNECTED') data.notices.push('Bolt konnte nicht direkt abgerufen werden (' + bolt.error + ').' +
+        (data.sources.bolt ? ' Angezeigt werden die Bolt-Zahlen aus Floot.' : ''));
       if (taxi.rows) data.sources['40100'] = taxiSource(taxi);
       else if (!['no_login','too_old'].includes(taxi.error)) data.notices.push('Taxi 40100 konnte nicht direkt abgerufen werden' +
         (taxi.error === 'login' ? ' – Anmeldung fehlgeschlagen, bitte unter Stammdaten → Bolt-Ziel → Taxi 40100-Zugang prüfen.' : '.') +
