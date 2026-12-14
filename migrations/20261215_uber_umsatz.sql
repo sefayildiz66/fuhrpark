@@ -40,12 +40,3 @@ end $$;
 revoke execute on function public.uber_umsatz_get(date), public.uber_umsatz_save(date, boolean, jsonb) from public, anon, authenticated;
 grant execute on function public.uber_umsatz_get(date), public.uber_umsatz_save(date, boolean, jsonb) to service_role;
 
--- Jeden Montag 04:17 UTC (05:17 Winter / 06:17 Sommer, Wien): abgeschlossene Vorwoche speichern
-select cron.schedule('uber-umsatz-woche', '17 4 * * 1', $cron$
-  select net.http_post(
-    url := 'https://kckxddllyfuhzchdqxyx.supabase.co/functions/v1/uber-umsatz',
-    headers := jsonb_build_object('Content-Type', 'application/json',
-                 'x-cron-secret', (select value from public.app_secrets where key = 'cron_secret')),
-    body := '{"lastWeek":true}'::jsonb,
-    timeout_milliseconds := 30000);
-$cron$);
