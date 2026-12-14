@@ -71,6 +71,34 @@ function reportTableHtml(table) {
     (table.note ? '<p class="s">' + esc(table.note) + '</p>' : '') + '</section>';
 }
 
+// Uber kommt direkt aus dem Fleet Hub (Edge Function uber-umsatz), nicht mehr aus Floot
+async function uberWeek(week) {
+  try {
+    const { data, error } = await sb.functions.invoke('uber-umsatz', { body: { week } });
+    if (error || !data || !Array.isArray(data.rows) || !['success','stale'].includes(data.status)) return { error: data?.error || 'error' };
+    return data;
+  } catch { return { error: 'error' }; }
+}
+
+function uberSource(u) {
+  const when = u.asOf ? new Intl.DateTimeFormat('de-AT',{timeZone:'Europe/Vienna',dateStyle:'short',timeStyle:'short'}).format(new Date(u.asOf)) : '';
+  const notes = ['Uber-Abrechnungsfenster Mo 04:02 bis Mo 04:02 (Wien).'];
+  if (!u.final) notes.push('Woche läuft noch – Zwischenstand.');
+  if (u.status === 'stale') notes.push('Uber gerade nicht erreichbar' + (u.error === 'uber_auth' ? ' (Uber-Cookie abgelaufen)' : '') + ' – letzter gespeicherter Stand.');
+  return { rows: u.rows.map(r => ({ name: r.name, values: { revenue: r.revenue, net: r.net } })), partial: !u.final,
+    source: 'Uber Fleet Hub (direkt)' + (when ? ' · Abruf ' + when + ' Uhr' : ''), note: notes.join(' ') };
+}
+
+async function flootWeek(week) {
+  const ticket = await sb.rpc('request_report_ticket', { p_week: week });
+  if (ticket.error || !ticket.data) throw Error();
+  const response = await fetch(REPORT_APP + '/_api/fuhrpark-report', { method: 'POST', credentials: 'omit', body: ticket.data });
+  if (!response.ok) throw Error();
+  const data = await response.json();
+  if (data.week !== week || !data.sources) throw Error();
+  return data;
+}
+
 function liveStand(data) {
   if (!data.asOf) return '';
   const time = new Intl.DateTimeFormat('de-AT', {timeZone:'Europe/Vienna',dateStyle:'short',timeStyle:'short'}).format(new Date(data.asOf));
@@ -81,7 +109,8 @@ function reportPdf(week, tables, sources, live = {}) {
   const period = fmtD(week) + ' bis ' + fmtD(addDays(week, 6));
   const content = [{text:'YILDIZ TAXI KG',bold:true,color:'#735600',characterSpacing:1.6},
     {text:'Wochenabrechnung',fontSize:24,bold:true,margin:[0,5,0,2]}, {text:period,color:'#495461',margin:[0,0,0,8]}];
-  if (live.asOf) content.push({text:[liveStand(live), ...(live.notices || [])].join('\n'), color:'#655000', margin:[0,0,0,8]});
+  const liveLines = [liveStand(live), ...(live.notices || [])].filter(Boolean);
+  if (liveLines.length) content.push({text:liveLines.join('\n'), color:'#655000', margin:[0,0,0,8]});
   for (const table of tables) {
     const row = (cells, style) => cells.map((text,i) => ({text, ...style,
       alignment: i && table.title !== 'Wochenübersicht' ? 'right' : 'left'}));
@@ -139,17 +168,18 @@ async function viewAbrechnung(main) {
     range.textContent = fmtD(week) + ' bis ' + fmtD(addDays(week, 6));
     result.innerHTML = '<div class="card">Berichte werden geladen …</div>';
     try {
-      const ticket = await sb.rpc('request_report_ticket', { p_week: week });
-      if (ticket.error || !ticket.data) throw Error();
-      const response = await fetch(REPORT_APP + '/_api/fuhrpark-report', {
-        method: 'POST', credentials: 'omit', body: ticket.data
-      });
-      if (!response.ok) throw Error();
-      const data = await response.json();
+      const [floot, uber] = await Promise.all([flootWeek(week).catch(() => null), uberWeek(week)]);
       if (request !== requestNumber || !result.isConnected) return;
-      if (data.week !== week || !data.sources) throw Error();
+      if (!floot && !uber.rows) throw Error();
+      const data = floot || { week, sources: {}, notices: ['Floot-Berichte (Bolt, 40100, myPOS) konnten nicht geladen werden.'] };
+      data.notices = [...(data.notices || [])];
+      if (uber.rows) data.sources.uber = uberSource(uber);
+      else data.notices.push('Uber-Umsätze konnten nicht direkt abgerufen werden' +
+        (uber.error === 'uber_auth' ? ' – Uber-Cookie abgelaufen, bitte unter Stammdaten → Bolt-Ziel → Uber-Zugang neu einfügen.' : '.') +
+        (data.sources.uber ? ' Angezeigt werden die Uber-Zahlen aus Floot.' : ''));
       const tables = reportTables(data.sources);
-      result.innerHTML = (data.asOf ? '<section class="card"><strong>'+esc(liveStand(data))+'</strong>'+(data.notices || []).map(n=>'<p class="s">'+esc(n)+'</p>').join('')+'</section>' : '') + tables.map(reportTableHtml).join('') +
+      const banner = [liveStand(data)].filter(Boolean);
+      result.innerHTML = (banner.length || data.notices.length ? '<section class="card">' + banner.map(b => '<strong>'+esc(b)+'</strong>').join('') + data.notices.map(n=>'<p class="s">'+esc(n)+'</p>').join('')+'</section>' : '') + tables.map(reportTableHtml).join('') +
         '<details class="card"><summary>Quellen und Prüfvermerke</summary>' + reportSources.map(({id,label}) => {
           const s = data.sources[id];
           return '<p><b>'+label+'</b> · '+esc(s?.source || 'Kein Bericht')+'<br>'+esc(s?.note || '')+'</p>';
