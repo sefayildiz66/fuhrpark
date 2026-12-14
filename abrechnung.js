@@ -89,6 +89,24 @@ function uberSource(u) {
     source: 'Uber Fleet Hub (direkt)' + (when ? ' · Abruf ' + when + ' Uhr' : ''), note: notes.join(' ') };
 }
 
+// Taxi 40100 kommt direkt aus dem Unternehmerportal (Edge Function taxi40100)
+async function taxiWeek(week) {
+  try {
+    const { data, error } = await sb.functions.invoke('taxi40100', { body: { week } });
+    if (error || !data || !Array.isArray(data.rows) || !['success','stale'].includes(data.status)) return { error: data?.error || 'error' };
+    return data;
+  } catch { return { error: 'error' }; }
+}
+
+function taxiSource(t) {
+  const when = t.asOf ? new Intl.DateTimeFormat('de-AT',{timeZone:'Europe/Vienna',dateStyle:'short',timeStyle:'short'}).format(new Date(t.asOf)) : '';
+  const notes = [];
+  if (!t.final) notes.push('Woche noch offen – Zwischenstand.');
+  if (t.status === 'stale') notes.push('40100-Portal gerade nicht erreichbar – letzter gespeicherter Stand.');
+  if (t.note) notes.push(t.note);
+  return { rows: t.rows, partial: !t.final, source: 'Taxi 40100 Unternehmerportal (direkt)' + (when ? ' · Abruf ' + when + ' Uhr' : ''), note: notes.join(' ') };
+}
+
 async function flootWeek(week) {
   const ticket = await sb.rpc('request_report_ticket', { p_week: week });
   if (ticket.error || !ticket.data) throw Error();
@@ -168,11 +186,15 @@ async function viewAbrechnung(main) {
     range.textContent = fmtD(week) + ' bis ' + fmtD(addDays(week, 6));
     result.innerHTML = '<div class="card">Berichte werden geladen …</div>';
     try {
-      const [floot, uber] = await Promise.all([flootWeek(week).catch(() => null), uberWeek(week)]);
+      const [floot, uber, taxi] = await Promise.all([flootWeek(week).catch(() => null), uberWeek(week), taxiWeek(week)]);
       if (request !== requestNumber || !result.isConnected) return;
-      if (!floot && !uber.rows) throw Error();
-      const data = floot || { week, sources: {}, notices: ['Floot-Berichte (Bolt, 40100, myPOS) konnten nicht geladen werden.'] };
+      if (!floot && !uber.rows && !taxi.rows) throw Error();
+      const data = floot || { week, sources: {}, notices: ['Floot-Berichte (Bolt, myPOS) konnten nicht geladen werden.'] };
       data.notices = [...(data.notices || [])];
+      if (taxi.rows) data.sources['40100'] = taxiSource(taxi);
+      else if (taxi.error !== 'no_login') data.notices.push('Taxi 40100 konnte nicht direkt abgerufen werden' +
+        (taxi.error === 'login' ? ' – Anmeldung fehlgeschlagen, bitte unter Stammdaten → Bolt-Ziel → Taxi 40100-Zugang prüfen.' : '.') +
+        (data.sources['40100'] ? ' Angezeigt werden die 40100-Zahlen aus Floot.' : ''));
       if (uber.rows) data.sources.uber = uberSource(uber);
       else data.notices.push('Uber-Umsätze konnten nicht direkt abgerufen werden' +
         (uber.error === 'uber_auth' ? ' – Uber-Cookie abgelaufen, bitte unter Stammdaten → Bolt-Ziel → Uber-Zugang neu einfügen.' : '.') +
