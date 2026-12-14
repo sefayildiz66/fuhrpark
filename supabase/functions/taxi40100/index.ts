@@ -43,13 +43,30 @@ const viennaToday = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/V
 const monday = (day: string) => addDays(day, -((new Date(day + "T12:00:00Z").getUTCDay() + 6) % 7));
 const deDate = (s: string) => { const m = s.match(/(\d{2})\.(\d{2})\.(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
 
-// Zeitbereich-Auswahl im Portal (Wert -> Name). "Letzte Woche" = 4 ist gemessen.
+// Zeitbereich-Auswahl im Portal (Wert -> Name), am 15.12.2026 gemessen.
+// Quartal/Jahr liefern höchstens 700 Zeilen (ältere werden abgeschnitten) – daher nur Woche und Monat.
 const ZB: Record<string, [string, string]> = {
   aktuelleWoche: ["3", "Aktuelle Woche"],
   letzteWoche: ["4", "Letzte Woche"],
-  aktuellesQuartal: ["7", "Aktuelles Quartal"],
-  letztesQuartal: ["8", "Letztes Quartal"],
+  aktuellerMonat: ["5", "Aktueller Monat"],
+  letzterMonat: ["6", "Letzter Monat"],
 };
+// Welche Auswahl deckt die Woche ab? Ältere Wochen als der Vormonat gehen nicht.
+function presetsFor(week: string): [string, string][] {
+  const today = viennaToday(), cur = monday(today);
+  if (week === cur) return [ZB.aktuelleWoche];
+  if (week === addDays(cur, -7)) return [ZB.letzteWoche];
+  const thisMonth = today.slice(0, 7);
+  const t = new Date(today.slice(0, 7) + "-15T12:00:00Z"); t.setUTCMonth(t.getUTCMonth() - 1);
+  const lastMonth = t.toISOString().slice(0, 7);
+  const out: [string, string][] = [];
+  for (const m of new Set([week.slice(0, 7), addDays(week, 6).slice(0, 7)])) {
+    if (m === thisMonth) out.push(ZB.aktuellerMonat);
+    else if (m === lastMonth) out.push(ZB.letzterMonat);
+    else throw new Error("too_old");
+  }
+  return out;
+}
 
 // ---------- Portal-Sitzung ----------
 class Portal {
@@ -170,15 +187,13 @@ async function fetchKind(p: Portal, kind: Kind, presets: [string, string][], wee
 }
 
 async function loadWeek(week: string) {
+  const presets = presetsFor(week);
   const cfg = (await admin.rpc("t40100_cfg_get")).data as any;
   if (!cfg?.login || !cfg?.password) throw new Error("no_login");
   const p = new Portal();
   const li = await p.login(cfg.login, cfg.password);
   if (!li.ok) throw new Error(li.fehler ? "login: " + li.fehler : "login");
   try {
-    const cur = monday(viennaToday());
-    const presets: [string, string][] = week === cur ? [ZB.aktuelleWoche] : week === addDays(cur, -7) ? [ZB.letzteWoche]
-      : [ZB.aktuellesQuartal, ZB.letztesQuartal];
     const vehicles = new Map<string, any>();
     const notes: string[] = [];
     for (const kind of ["card", "invoice"] as Kind[]) {
@@ -255,8 +270,8 @@ Deno.serve(async (req) => {
     } catch (e) {
       const msg = (e as Error).message || "error";
       console.error("taxi40100", msg);
-      await admin.rpc("t40100_report", { p_ok: false, p_error: msg });
-      const error = msg === "no_login" ? "no_login" : msg.startsWith("login") ? "login" : "portal";
+      const error = msg === "no_login" ? "no_login" : msg === "too_old" ? "too_old" : msg.startsWith("login") ? "login" : "portal";
+      if (error !== "too_old") await admin.rpc("t40100_report", { p_ok: false, p_error: msg });
       if (saved?.rows) return reply({ status: "stale", error, week, final: !!saved.final, asOf: saved.fetched_at, rows: saved.rows, note: saved.note });
       return reply({ status: "error", error, message: msg, week });
     }

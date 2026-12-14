@@ -192,7 +192,7 @@ async function viewAbrechnung(main) {
       const data = floot || { week, sources: {}, notices: ['Floot-Berichte (Bolt, myPOS) konnten nicht geladen werden.'] };
       data.notices = [...(data.notices || [])];
       if (taxi.rows) data.sources['40100'] = taxiSource(taxi);
-      else if (taxi.error !== 'no_login') data.notices.push('Taxi 40100 konnte nicht direkt abgerufen werden' +
+      else if (!['no_login','too_old'].includes(taxi.error)) data.notices.push('Taxi 40100 konnte nicht direkt abgerufen werden' +
         (taxi.error === 'login' ? ' – Anmeldung fehlgeschlagen, bitte unter Stammdaten → Bolt-Ziel → Taxi 40100-Zugang prüfen.' : '.') +
         (data.sources['40100'] ? ' Angezeigt werden die 40100-Zahlen aus Floot.' : ''));
       if (uber.rows) data.sources.uber = uberSource(uber);
