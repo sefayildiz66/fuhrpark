@@ -1,4 +1,3 @@
-const REPORT_APP = 'https://yildiz-mypos-haftalik.floot.app';
 const reportSources = [
   { id: 'uber', label: 'Uber', fields: [['revenue', 'Umsatz'], ['net', 'Netto']] },
   { id: 'bolt', label: 'Bolt', fields: [['net', 'Nettoverdienst'], ['cash', 'Bar kassiert'], ['remaining', 'Restbetrag']] },
@@ -124,14 +123,39 @@ function taxiSource(t) {
   return { rows: t.rows, partial: !t.final, source: 'Taxi 40100 Unternehmerportal (direkt)' + (when ? ' · Abruf ' + when + ' Uhr' : ''), note: notes.join(' ') };
 }
 
-async function flootWeek(week) {
-  const ticket = await sb.rpc('request_report_ticket', { p_week: week });
-  if (ticket.error || !ticket.data) throw Error();
-  const response = await fetch(REPORT_APP + '/_api/fuhrpark-report', { method: 'POST', credentials: 'omit', body: ticket.data });
-  if (!response.ok) throw Error();
-  const data = await response.json();
-  if (data.week !== week || !data.sources) throw Error();
-  return data;
+// myPOS kommt direkt aus der myPOS Devices API (Edge Function mypos-umsatz)
+async function myposWeek(week) {
+  try {
+    const { data, error } = await sb.functions.invoke('mypos-umsatz', { body: { week } });
+    if (error || !data || !Array.isArray(data.rows) || !['success','stale'].includes(data.status)) return { error: data?.error || 'error' };
+    return data;
+  } catch { return { error: 'error' }; }
+}
+
+function myposSource(m) {
+  const when = m.asOf ? new Intl.DateTimeFormat('de-AT',{timeZone:'Europe/Vienna',dateStyle:'short',timeStyle:'short'}).format(new Date(m.asOf)) : '';
+  const notes = ['Montag bis Sonntag (Wien). Nur bestätigte und bezahlte Zahlungen im Umsatz; Gebühren und Rückerstattungen separat. Terminal 6095 ist keinem vollständigen Kennzeichen zugeordnet.'];
+  const ex = Object.entries(m.report?.ausgeschlossen || {}).map(([k, n]) => n + '× ' + k).join(', ');
+  if (ex) notes.push('Nicht gezählt: ' + ex + '.');
+  if (m.multiCurrency) notes.push('Mehrere Währungen: Beträge müssen separat geprüft werden.');
+  if (!m.final) notes.push('Woche noch offen – Zwischenstand.');
+  if (m.status === 'stale') notes.push('myPOS gerade nicht erreichbar – letzter gespeicherter Stand.');
+  return { rows: m.rows, partial: !m.final || !!m.multiCurrency, source: 'myPOS API (direkt)' + (when ? ' · Abruf ' + when + ' Uhr' : ''), note: notes.join(' ') };
+}
+
+// Archiv der bisherigen Floot-Wochenberichte (31.08.–13.12.2026), nur wenn die direkte Quelle nichts liefert
+async function archivWeek(week) {
+  try { const { data, error } = await sb.rpc('floot_archiv_week', { p_week: week }); return error ? null : data; } catch { return null; }
+}
+function archivSource(provider, archiv) {
+  let s = archiv?.fleet?.[provider];
+  const w = archiv?.mypos_weekly;
+  if (provider === 'mypos' && w?.proKennzeichen && !w.proKennzeichen.some(r => r.waehrung !== 'EUR')) {
+    s = { partial: false, note: 'Nur bestätigte Zahlungen im Umsatz; Gebühren und Rückerstattungen separat.',
+      rows: w.proKennzeichen.map(r => ({ name: r.kennzeichenOderTerminal, counts: { approved: r.anzahl }, values: { revenue: r.umsatzCent, fee: r.gebuehrenCent } })) };
+  }
+  if (!s) return null;
+  return { ...s, source: 'Archiv (bisherige Floot-Abrechnung)' + (s.source ? ' · ' + s.source : '') };
 }
 
 function liveStand(data) {
@@ -188,7 +212,7 @@ async function viewAbrechnung(main) {
   let week = S.reportWeek || currentWeek;
   main.innerHTML = '<h2>Abrechnung</h2><section class="card"><label class="f">Abrechnungswoche<input type="date" id="report-date"></label>' +
     '<button class="btn sm" id="current-week" style="margin-bottom:12px">Aktuelle Woche laden</button><div class="report-nav"><button class="btn sm" data-step="-7" aria-label="Vorwoche">◀</button><strong id="report-range"></strong><button class="btn sm" data-step="7" aria-label="Folgewoche">▶</button></div><div id="report-export" style="margin-top:12px"></div></section>' +
-    '<div id="report-result" aria-live="polite"></div><a class="btn" target="_blank" rel="noopener noreferrer" href="' + REPORT_APP + '">Abrechnung in Floot öffnen</a>';
+    '<div id="report-result" aria-live="polite"></div>';
   const date = $('#report-date', main);
   const range = $('#report-range', main);
   const result = $('#report-result', main);
@@ -203,22 +227,22 @@ async function viewAbrechnung(main) {
     range.textContent = fmtD(week) + ' bis ' + fmtD(addDays(week, 6));
     result.innerHTML = '<div class="card">Berichte werden geladen …</div>';
     try {
-      const [floot, uber, taxi, bolt] = await Promise.all([flootWeek(week).catch(() => null), uberWeek(week), taxiWeek(week), boltWeek(week)]);
+      const [uber, taxi, bolt, mypos, archiv] = await Promise.all([uberWeek(week), taxiWeek(week), boltWeek(week), myposWeek(week), archivWeek(week)]);
       if (request !== requestNumber || !result.isConnected) return;
-      if (!floot && !uber.rows && !taxi.rows && !bolt.rows) throw Error();
-      const data = floot || { week, sources: {}, notices: ['Floot-Bericht (myPOS) konnte nicht geladen werden.'] };
-      data.notices = [...(data.notices || [])];
-      if (bolt.rows) data.sources.bolt = boltSource(bolt);
-      else if (bolt.error !== 'BOLT_NOT_CONNECTED') data.notices.push('Bolt konnte nicht direkt abgerufen werden (' + bolt.error + ').' +
-        (data.sources.bolt ? ' Angezeigt werden die Bolt-Zahlen aus Floot.' : ''));
-      if (taxi.rows) data.sources['40100'] = taxiSource(taxi);
-      else if (!['no_login','too_old'].includes(taxi.error)) data.notices.push('Taxi 40100 konnte nicht direkt abgerufen werden' +
-        (taxi.error === 'login' ? ' – Anmeldung fehlgeschlagen, bitte unter Stammdaten → Bolt-Ziel → Taxi 40100-Zugang prüfen.' : '.') +
-        (data.sources['40100'] ? ' Angezeigt werden die 40100-Zahlen aus Floot.' : ''));
-      if (uber.rows) data.sources.uber = uberSource(uber);
-      else data.notices.push('Uber-Umsätze konnten nicht direkt abgerufen werden' +
-        (uber.error === 'uber_auth' ? ' – Uber-Cookie abgelaufen, bitte unter Stammdaten → Bolt-Ziel → Uber-Zugang neu einfügen.' : '.') +
-        (data.sources.uber ? ' Angezeigt werden die Uber-Zahlen aus Floot.' : ''));
+      const data = { week, sources: {}, notices: [] };
+      const ZUGANG = ' Zugang unter Stammdaten → Bolt-Ziel prüfen.';
+      // direkt > Archiv; Hinweis nur bei echten Fehlern (nicht bei fehlendem Zugang oder zu alter Woche)
+      function take(id, label, direct, toSource, quiet, hint) {
+        if (direct.rows) { data.sources[id] = toSource(direct); return; }
+        const a = archivSource(id, archiv);
+        if (a) data.sources[id] = a;
+        if (!quiet.includes(direct.error)) data.notices.push(label + ' konnte nicht direkt abgerufen werden (' + direct.error + ').' + (hint ? hint(direct.error) : '') + (a ? ' Angezeigt wird der archivierte Stand.' : ''));
+      }
+      take('uber', 'Uber', uber, uberSource, [], e => e === 'uber_auth' ? ' Uber-Cookie abgelaufen –' + ZUGANG : '');
+      take('bolt', 'Bolt', bolt, boltSource, ['BOLT_NOT_CONNECTED'], e => /AUTH|NOT_AUTHORIZED|503/.test(e) ? ZUGANG : '');
+      take('40100', 'Taxi 40100', taxi, taxiSource, ['no_login', 'too_old'], e => e === 'login' ? ZUGANG : '');
+      take('mypos', 'myPOS', mypos, myposSource, ['MYPOS_CREDENTIALS_NOT_CONNECTED'], e => /AUTH/.test(e) ? ZUGANG : '');
+      if (!Object.keys(data.sources).length && data.notices.length) throw Error();
       const tables = reportTables(data.sources);
       const banner = [liveStand(data)].filter(Boolean);
       result.innerHTML = (banner.length || data.notices.length ? '<section class="card">' + banner.map(b => '<strong>'+esc(b)+'</strong>').join('') + data.notices.map(n=>'<p class="s">'+esc(n)+'</p>').join('')+'</section>' : '') + tables.map(reportTableHtml).join('') +

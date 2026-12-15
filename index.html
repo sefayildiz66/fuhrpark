@@ -94,7 +94,7 @@ textarea.out{width:100%;font:14px/1.45 ui-monospace,Menlo,monospace;padding:10px
 <div id="app"></div>
 <div id="modal-root"></div>
 <div id="toast"></div>
-<script src="abrechnung.js?v=20261215-bolt1"></script>
+<script src="abrechnung.js?v=20261215-ohnefloot"></script>
 <script>
 // ======= Einstellungen =======
 const SUPABASE_URL = 'https://kckxddllyfuhzchdqxyx.supabase.co';
@@ -1008,7 +1008,7 @@ async function boltV1Card() {
   const show = async () => {
     const { data: st } = await sb.rpc('bolt_v1_status');
     if (!box.isConnected) return;
-    if (!st?.configured) { box.textContent = 'Noch nicht eingerichtet – Bolt kommt in der Abrechnung noch aus Floot.'; return; }
+    if (!st?.configured) { box.textContent = 'Noch nicht eingerichtet – in der Abrechnung erscheint Bolt erst danach (ältere Wochen aus dem Archiv).'; return; }
     if (!f.cid.value) f.cid.value = st.client_id || '';
     f.sec.placeholder = 'gespeichert – nur zum Ändern ausfüllen';
     box.innerHTML = (st.last_error ? `❌ <b>Letzter Abruf fehlgeschlagen:</b> ${esc(st.last_error)}` : st.last_ok ? `✅ Verbunden · letzter Abruf ${esc(fmt(st.last_ok))}` : 'Gespeichert') +
@@ -1028,8 +1028,40 @@ async function boltV1Card() {
       const { data: r, error: e2 } = await sb.functions.invoke('bolt-umsatz', { body: { action: 'test' } });
       if (e2) throw e2;
       if (r?.status === 'success') toast('Bolt-Abrechnung verbunden');
-      else $('#bverr').textContent = '❌ Bolt hat den Schlüssel abgelehnt (' + (r?.error || 'Fehler') + '). Ist es der alte Schlüssel aus Floot?';
+      else $('#bverr').textContent = '❌ Bolt hat den Schlüssel abgelehnt (' + (r?.error || 'Fehler') + '). Ist es der v1-Schlüssel (Einstellungen → Flotten-API-Schlüssel (v1))?';
     } catch (err) { $('#bverr').textContent = '⚠️ ' + errMsg(err); }
+    btn.disabled = false; btn.textContent = 'Speichern & testen';
+    show();
+  };
+}
+async function myposCard() {
+  const box = $('#mpst'), f = $('#mpcf'); if (!box || !f) return;
+  const fmt = t => t ? new Intl.DateTimeFormat('de-AT', { timeZone: 'Europe/Vienna', dateStyle: 'short', timeStyle: 'short' }).format(new Date(t)) : '';
+  const show = async () => {
+    const { data: st } = await sb.rpc('mypos_status');
+    if (!box.isConnected) return;
+    if (!st?.configured) { box.textContent = 'Noch nicht eingerichtet – in der Abrechnung erscheint myPOS erst danach (ältere Wochen aus dem Archiv).'; return; }
+    if (!f.cid.value) f.cid.value = st.client_id || '';
+    f.sec.placeholder = 'gespeichert – nur zum Ändern ausfüllen';
+    box.innerHTML = (st.last_error ? `❌ <b>Letzter Abruf fehlgeschlagen:</b> ${esc(st.last_error)}` : st.last_ok ? `✅ Verbunden · letzter Abruf ${esc(fmt(st.last_ok))}` : 'Gespeichert') +
+      `<br>Gespeichert am ${esc(fmt(st.updated_at))}`;
+  };
+  show().catch(err => { if (box.isConnected) box.textContent = '⚠️ ' + errMsg(err); });
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const btn = f.querySelector('button'), cid = f.cid.value.trim(), sec = f.sec.value.trim();
+    $('#mperr').textContent = '';
+    if (!cid || !sec) { $('#mperr').textContent = '⚠️ Client-ID und Client-Secret eingeben.'; return; }
+    btn.disabled = true; btn.textContent = 'Prüfe bei myPOS…';
+    try {
+      const { error } = await sb.rpc('mypos_set', { p_client_id: cid, p_secret: sec });
+      if (error) throw error;
+      f.sec.value = '';
+      const { data: r, error: e2 } = await sb.functions.invoke('mypos-umsatz', { body: { action: 'test' } });
+      if (e2) throw e2;
+      if (r?.status === 'success') toast('myPOS verbunden');
+      else $('#mperr').textContent = '❌ myPOS hat den Schlüssel abgelehnt (' + (r?.error || 'Fehler') + ').';
+    } catch (err) { $('#mperr').textContent = '⚠️ ' + errMsg(err); }
     btn.disabled = false; btn.textContent = 'Speichern & testen';
     show();
   };
@@ -1125,7 +1157,14 @@ async function viewBolt(sbd) {
         <label class="f">Client-ID<input name="cid" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
         <label class="f">Client-Secret<input name="sec" type="password" autocomplete="new-password"></label>
         <button class="btn pri block" type="submit">Speichern &amp; testen</button><div id="bverr" style="color:#b42318;font-size:14px;margin-top:10px"></div></form>
-      <div class="s" style="margin-top:6px">Der Schlüssel für die alte Bolt-Schnittstelle (v1) – derselbe, der bisher in Floot hinterlegt ist. Nur damit liefert Bolt den Nettoverdienst pro Fahrt. Das Secret wird verschlüsselt gespeichert und nie angezeigt.</div></div>
+      <div class="s" style="margin-top:6px">Schlüssel aus Bolt Fleet → Einstellungen → Flotten-API-Schlüssel (v1). Nur damit liefert Bolt den Nettoverdienst pro Fahrt. Bolt schaltet v1 am 31.01.2027 ab. Das Secret wird verschlüsselt gespeichert und nie angezeigt.</div></div>
+    <div class="card"><h3>myPOS-Zugang</h3>
+      <div id="mpst" class="s" style="margin-bottom:10px">Lade…</div>
+      <form id="mpcf" autocomplete="off">
+        <label class="f">Client-ID<input name="cid" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+        <label class="f">Client-Secret<input name="sec" type="password" autocomplete="new-password"></label>
+        <button class="btn pri block" type="submit">Speichern &amp; testen</button><div id="mperr" style="color:#b42318;font-size:14px;margin-top:10px"></div></form>
+      <div class="s" style="margin-top:6px">API-Schlüssel aus dem myPOS-Konto. Damit holt die Abrechnung die Kartenzahlungen der Terminals direkt. Das Secret wird verschlüsselt gespeichert und nie angezeigt.</div></div>
     <div class="card"><h3>Taxi 40100-Zugang</h3>
       <div id="tst" class="s" style="margin-bottom:10px">Lade…</div>
       <form id="tcf" autocomplete="off">
@@ -1143,6 +1182,7 @@ async function viewBolt(sbd) {
   $('#bcp').onclick = () => { navigator.clipboard?.writeText(ZIEL_URL).then(() => toast('Link kopiert'), () => toast(ZIEL_URL)); };
   uberCard();
   boltV1Card();
+  myposCard();
   t40100Card();
   uberLive($('#ures'));
   $('#bcf').onsubmit = async e => {
