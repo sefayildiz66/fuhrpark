@@ -1066,7 +1066,7 @@ async function myposCard() {
       f.psec.value = ''; f.msec.value = '';
       const { data: r, error: e2 } = await sb.functions.invoke('mypos-umsatz', { body: { action: 'test' } });
       if (e2) throw e2;
-      const ok = Object.keys(r?.steps || {}).map(k => '✅ ' + STEP[k]).join(' · ');
+      const ok = Object.keys(r?.steps || {}).filter(k => STEP[k]).map(k => '✅ ' + STEP[k]).join(' · ');
       if (r?.status === 'success') toast('myPOS verbunden');
       else $('#mperr').textContent = (ok ? ok + ' · ' : '') + '❌ ' + (r?.error === 'MYPOS_MERCHANT_NOT_CONNECTED' ? 'Händler-Zugang (cli_/sec_) fehlt noch' : r?.error === 'MYPOS_IDS_MISSING' ? 'Partner ID / Application ID fehlen' : 'myPOS: ' + (r?.error || 'Fehler'));
     } catch (err) { $('#mperr').textContent = '⚠️ ' + errMsg(err); }

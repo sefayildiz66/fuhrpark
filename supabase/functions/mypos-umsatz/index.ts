@@ -40,6 +40,7 @@ const monday = (day: string) => addDays(day, -((new Date(day + "T12:00:00Z").get
 // ---------- myPOS API Gateway (POS) ----------
 // Partner-Token (client_*/secret_*) -> Händler-Sitzung (cli_*/sec_*) -> GET /pos/v1/terminals/transactions
 const GW = "https://api-gateway.mypos.com";
+let lastScope = "";
 async function jfetch(url: string, init: RequestInit, label: string) {
   const r = await fetch(url, { ...init, signal: AbortSignal.timeout(45000) });
   const text = await r.text();
@@ -57,6 +58,7 @@ async function bearer(c: any) {
     headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: c.partner_client_id.trim(), client_secret: c.partner_secret.trim(), grant_type: "client_credentials" }).toString() }, "MYPOS_PARTNER_AUTH");
   if (typeof a.access_token !== "string" || !a.access_token) throw new Error("MYPOS_PARTNER_AUTH_FAILED");
+  lastScope = String(a.scope ?? "");
   return a.access_token as string;
 }
 async function session(c: any, token: string) {
@@ -177,7 +179,7 @@ Deno.serve(async (req) => {
       const steps: Record<string, string> = {};
       try {
         const c = await cfg();
-        const token = await bearer(c); steps.partner = "ok";
+        const token = await bearer(c); steps.partner = "ok"; steps.scope = lastScope;
         await session(c, token); steps.merchant = "ok";
         const today = viennaToday();
         await rows(today, today); steps.data = "ok";
