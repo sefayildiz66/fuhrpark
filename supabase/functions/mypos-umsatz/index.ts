@@ -1,10 +1,8 @@
-// myPOS-Kartenzahlungen einer Woche direkt über die myPOS Devices API.
+// myPOS-Kartenzahlungen einer Woche direkt über das myPOS API Gateway (POS, Nachfolger der Devices API).
 // Logik 1:1 aus der Floot-App „Yildiz Taxi · Filo Hesapları“ (myposFetch/myposPages/myposSummary/myposPayload):
 // Mo–So (Wien, Kalendertage), nur approved+paid im Umsatz, Gebühren/Rückerstattungen separat,
 // abgelehnte/stornierte nur gezählt, unklare Fälle -> Fehler statt geratener Zahl.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { request } from "node:https";
-import { Buffer } from "node:buffer";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -39,38 +37,52 @@ const addDays = (day: string, n: number) => { const t = new Date(day + "T12:00:0
 const viennaToday = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Vienna", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const monday = (day: string) => addDays(day, -((new Date(day + "T12:00:00Z").getUTCDay() + 6) % 7));
 
-// ---------- myPOS API (GET mit Body -> node:https) ----------
-function call(url: string, method: string, body: string, headers: Record<string, string>): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const req = request(url, { method, headers: { ...headers, "Content-Length": String(Buffer.byteLength(body)) } }, (res: any) => {
-      if (res.statusCode !== 200) { res.resume(); reject(new Error((url.includes("auth-api") ? "MYPOS_AUTH_HTTP_" : "MYPOS_DATA_HTTP_") + res.statusCode)); return; }
-      const chunks: any[] = []; let size = 0;
-      res.on("data", (c: any) => { size += c.length; if (size > 5000000) { req.destroy(); reject(new Error("MYPOS_RESPONSE_TOO_LARGE")); return; } chunks.push(c); });
-      res.on("end", () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch { reject(new Error("MYPOS_INVALID_JSON")); } });
-      res.on("error", () => reject(new Error("MYPOS_NETWORK_ERROR")));
-    });
-    req.setTimeout(45000, () => { req.destroy(); reject(new Error("MYPOS_TIMEOUT")); });
-    req.on("error", () => reject(new Error("MYPOS_NETWORK_ERROR")));
-    req.end(body);
-  });
+// ---------- myPOS API Gateway (POS) ----------
+// Partner-Token (client_*/secret_*) -> Händler-Sitzung (cli_*/sec_*) -> GET /pos/v1/terminals/transactions
+const GW = "https://api-gateway.mypos.com";
+async function jfetch(url: string, init: RequestInit, label: string) {
+  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(45000) });
+  const text = await r.text();
+  if (!r.ok) { console.error(label, r.status, text.slice(0, 300)); throw new Error(label + "_HTTP_" + r.status); }
+  if (text.length > 5000000) throw new Error("MYPOS_RESPONSE_TOO_LARGE");
+  try { return JSON.parse(text); } catch { throw new Error("MYPOS_INVALID_JSON"); }
 }
-async function auth() {
-  const cfg = (await admin.rpc("mypos_cfg_get")).data as any;
-  const key = cfg?.client_id?.trim(), secret = cfg?.client_secret?.trim();
-  if (!key || !secret) throw new Error("MYPOS_CREDENTIALS_NOT_CONNECTED");
-  const a = await call("https://auth-api.mypos.com/oauth/token", "POST", "grant_type=client_credentials&scope=webhooks",
-    { Authorization: "Basic " + Buffer.from(key + ":" + secret).toString("base64"), "Content-Type": "application/x-www-form-urlencoded" });
-  if (typeof a.access_token !== "string" || !a.access_token) throw new Error("MYPOS_AUTH_FAILED");
-  return { key, token: a.access_token as string };
+async function cfg() {
+  const c = (await admin.rpc("mypos_cfg_get")).data as any;
+  if (!c?.partner_client_id || !c?.partner_secret) throw new Error("MYPOS_CREDENTIALS_NOT_CONNECTED");
+  return c;
+}
+async function bearer(c: any) {
+  const a = await jfetch(GW + "/api/v1/oauth/token", { method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: c.partner_client_id.trim(), client_secret: c.partner_secret.trim(), grant_type: "client_credentials" }).toString() }, "MYPOS_PARTNER_AUTH");
+  if (typeof a.access_token !== "string" || !a.access_token) throw new Error("MYPOS_PARTNER_AUTH_FAILED");
+  return a.access_token as string;
+}
+async function session(c: any, token: string) {
+  if (!c.merchant_client_id || !c.merchant_secret) throw new Error("MYPOS_MERCHANT_NOT_CONNECTED");
+  const s = await jfetch(GW + "/api/v1/auth/session", { method: "POST",
+    headers: { Accept: "application/json", Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ client_id: c.merchant_client_id.trim(), client_secret: c.merchant_secret.trim() }) }, "MYPOS_MERCHANT_SESSION");
+  if (typeof s.session !== "string" || !s.session) throw new Error("MYPOS_MERCHANT_SESSION_FAILED");
+  return s.session as string;
+}
+async function connect() {
+  const c = await cfg();
+  if (!c.partner_id || !c.application_id) throw new Error("MYPOS_IDS_MISSING");
+  const token = await bearer(c);
+  const sess = await session(c, token);
+  return { headers: { Accept: "application/json", Authorization: "Bearer " + token, "X-Session": sess,
+    "X-Partner-Id": c.partner_id.trim(), "X-Application-Id": c.application_id.trim() } };
 }
 async function rows(from: string, to: string) {
-  const { key, token } = await auth();
+  const { headers } = await connect();
   const out: any[] = []; let total: number | undefined;
   for (let page = 1; page <= 500; page++) {
-    const r = await call("https://devices-api.mypos.com/v1/devices/transactions", "GET", JSON.stringify({ from_date: from, to_date: to, page, page_size: 100 }),
-      { Authorization: "Bearer " + token, "API-Key": key, Accept: "application/json", "Content-Type": "application/json", "X-Request-ID": crypto.randomUUID() });
+    const q = new URLSearchParams({ from_date: from, to_date: to, page: String(page), size: "100" });
+    const r = await jfetch(GW + "/pos/v1/terminals/transactions?" + q, { method: "GET", headers }, "MYPOS_DATA");
     const batch = r?.transactions, p = r?.pagination;
-    if (!Array.isArray(batch) || typeof p?.total !== "number" || !Number.isSafeInteger(p.total) || p.total < 0 || p.page !== page) throw new Error("MYPOS_INVALID_PAGINATION");
+    if (!Array.isArray(batch) || typeof p?.total !== "number" || !Number.isSafeInteger(p.total) || p.total < 0 || Number(p.page) !== page) throw new Error("MYPOS_INVALID_PAGINATION");
     if (total === undefined) total = p.total;
     if (total !== p.total) throw new Error("MYPOS_TOTAL_CHANGED");
     for (const item of batch) { if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("MYPOS_INVALID_TRANSACTION"); out.push(item); }
@@ -161,8 +173,21 @@ Deno.serve(async (req) => {
     try { body = await req.json(); } catch { /* leer */ }
 
     if (body?.action === "test") {
-      try { await auth(); await admin.rpc("mypos_report", { p_ok: true, p_error: null }); return reply({ status: "success" }); }
-      catch (e) { const m = (e as Error).message; await admin.rpc("mypos_report", { p_ok: false, p_error: m }); return reply({ status: "error", error: m }); }
+      // Schrittweise prüfen: Partner-Token, Händler-Sitzung, ein Abruf (heute)
+      const steps: Record<string, string> = {};
+      try {
+        const c = await cfg();
+        const token = await bearer(c); steps.partner = "ok";
+        await session(c, token); steps.merchant = "ok";
+        const today = viennaToday();
+        await rows(today, today); steps.data = "ok";
+        await admin.rpc("mypos_report", { p_ok: true, p_error: null });
+        return reply({ status: "success", steps });
+      } catch (e) {
+        const m = (e as Error).message;
+        await admin.rpc("mypos_report", { p_ok: false, p_error: m });
+        return reply({ status: "error", error: m, steps });
+      }
     }
 
     const week = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.week || "")) ? monday(String(body.week))
@@ -183,7 +208,7 @@ Deno.serve(async (req) => {
     } catch (e) {
       const msg = (e as Error).message || "error";
       console.error("mypos-umsatz", msg);
-      if (msg !== "MYPOS_CREDENTIALS_NOT_CONNECTED") await admin.rpc("mypos_report", { p_ok: false, p_error: msg });
+      if (!["MYPOS_CREDENTIALS_NOT_CONNECTED", "MYPOS_MERCHANT_NOT_CONNECTED", "MYPOS_IDS_MISSING"].includes(msg)) await admin.rpc("mypos_report", { p_ok: false, p_error: msg });
       if (saved?.report) return reply({ status: "stale", error: msg, week, final: !!saved.final, asOf: saved.fetched_at, ...payload(saved.report), report: saved.report });
       return reply({ status: "error", error: msg, week });
     }

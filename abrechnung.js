@@ -241,7 +241,7 @@ async function viewAbrechnung(main) {
       take('uber', 'Uber', uber, uberSource, [], e => e === 'uber_auth' ? ' Uber-Cookie abgelaufen –' + ZUGANG : '');
       take('bolt', 'Bolt', bolt, boltSource, ['BOLT_NOT_CONNECTED'], e => /AUTH|NOT_AUTHORIZED|503/.test(e) ? ZUGANG : '');
       take('40100', 'Taxi 40100', taxi, taxiSource, ['no_login', 'too_old'], e => e === 'login' ? ZUGANG : '');
-      take('mypos', 'myPOS', mypos, myposSource, ['MYPOS_CREDENTIALS_NOT_CONNECTED'], e => /AUTH/.test(e) ? ZUGANG : '');
+      take('mypos', 'myPOS', mypos, myposSource, ['MYPOS_CREDENTIALS_NOT_CONNECTED', 'MYPOS_MERCHANT_NOT_CONNECTED', 'MYPOS_IDS_MISSING'], e => /AUTH/.test(e) ? ZUGANG : '');
       if (!Object.keys(data.sources).length && data.notices.length) throw Error();
       const tables = reportTables(data.sources);
       const banner = [liveStand(data)].filter(Boolean);

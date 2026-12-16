@@ -94,7 +94,7 @@ textarea.out{width:100%;font:14px/1.45 ui-monospace,Menlo,monospace;padding:10px
 <div id="app"></div>
 <div id="modal-root"></div>
 <div id="toast"></div>
-<script src="abrechnung.js?v=20261215-ohnefloot"></script>
+<script src="abrechnung.js?v=20261216-mypos-gw"></script>
 <script>
 // ======= Einstellungen =======
 const SUPABASE_URL = 'https://kckxddllyfuhzchdqxyx.supabase.co';
@@ -1037,30 +1037,38 @@ async function boltV1Card() {
 async function myposCard() {
   const box = $('#mpst'), f = $('#mpcf'); if (!box || !f) return;
   const fmt = t => t ? new Intl.DateTimeFormat('de-AT', { timeZone: 'Europe/Vienna', dateStyle: 'short', timeStyle: 'short' }).format(new Date(t)) : '';
+  const STEP = { partner: 'Partner-Zugang', merchant: 'Händler-Freigabe', data: 'Abruf der Transaktionen' };
   const show = async () => {
     const { data: st } = await sb.rpc('mypos_status');
-    if (!box.isConnected) return;
-    if (!st?.configured) { box.textContent = 'Noch nicht eingerichtet – in der Abrechnung erscheint myPOS erst danach (ältere Wochen aus dem Archiv).'; return; }
-    if (!f.cid.value) f.cid.value = st.client_id || '';
-    f.sec.placeholder = 'gespeichert – nur zum Ändern ausfüllen';
-    box.innerHTML = (st.last_error ? `❌ <b>Letzter Abruf fehlgeschlagen:</b> ${esc(st.last_error)}` : st.last_ok ? `✅ Verbunden · letzter Abruf ${esc(fmt(st.last_ok))}` : 'Gespeichert') +
-      `<br>Gespeichert am ${esc(fmt(st.updated_at))}`;
+    if (!box.isConnected || !st) return;
+    if (!f.pid.value) f.pid.value = st.partner_id || '';
+    if (!f.aid.value) f.aid.value = st.application_id || '';
+    if (!f.pcid.value) f.pcid.value = st.partner_client_id || '';
+    if (!f.mcid.value) f.mcid.value = st.merchant_client_id || '';
+    if (st.partner_secret) f.psec.placeholder = 'gespeichert – nur zum Ändern ausfüllen';
+    if (st.merchant_secret) f.msec.placeholder = 'gespeichert – nur zum Ändern ausfüllen';
+    const missing = [['Partner ID', st.partner_id], ['Application ID', st.application_id], ['Partner Client ID', st.partner_client_id], ['Partner Secret', st.partner_secret], ['Merchant Client ID', st.merchant_client_id], ['Merchant Secret', st.merchant_secret]].filter(x => !x[1]).map(x => x[0]);
+    box.innerHTML = (st.last_error ? `❌ <b>Letzter Test/Abruf fehlgeschlagen:</b> ${esc(st.last_error)}<br>` : st.last_ok ? `✅ Verbunden · letzter Abruf ${esc(fmt(st.last_ok))}<br>` : '') +
+      (missing.length ? `Noch offen: ${esc(missing.join(', '))}` : 'Alle Angaben gespeichert.') + (st.updated_at ? `<br>Zuletzt geändert ${esc(fmt(st.updated_at))}` : '');
   };
   show().catch(err => { if (box.isConnected) box.textContent = '⚠️ ' + errMsg(err); });
   f.onsubmit = async e => {
     e.preventDefault();
-    const btn = f.querySelector('button'), cid = f.cid.value.trim(), sec = f.sec.value.trim();
+    const btn = f.querySelector('button');
     $('#mperr').textContent = '';
-    if (!cid || !sec) { $('#mperr').textContent = '⚠️ Client-ID und Client-Secret eingeben.'; return; }
+    const p = { partner_id: f.pid.value.trim(), application_id: f.aid.value.trim(), partner_client_id: f.pcid.value.trim(), partner_secret: f.psec.value.trim(), merchant_client_id: f.mcid.value.trim(), merchant_secret: f.msec.value.trim() };
+    const wrong = [[p.partner_id, /^mps-p-/, 'Partner ID beginnt mit mps-p-'], [p.application_id, /^mps-app-/, 'Application ID beginnt mit mps-app-'], [p.partner_client_id, /^client_/, 'Partner Client ID beginnt mit client_'], [p.partner_secret, /^secret_/, 'Partner Secret beginnt mit secret_'], [p.merchant_client_id, /^cli_/, 'Merchant Client ID beginnt mit cli_'], [p.merchant_secret, /^sec_/, 'Merchant Secret beginnt mit sec_']].filter(([v, re]) => v && !re.test(v)).map(x => x[2]);
+    if (wrong.length) { $('#mperr').textContent = '⚠️ ' + wrong.join(' · '); return; }
     btn.disabled = true; btn.textContent = 'Prüfe bei myPOS…';
     try {
-      const { error } = await sb.rpc('mypos_set', { p_client_id: cid, p_secret: sec });
+      const { error } = await sb.rpc('mypos_gw_set', { p });
       if (error) throw error;
-      f.sec.value = '';
+      f.psec.value = ''; f.msec.value = '';
       const { data: r, error: e2 } = await sb.functions.invoke('mypos-umsatz', { body: { action: 'test' } });
       if (e2) throw e2;
+      const ok = Object.keys(r?.steps || {}).map(k => '✅ ' + STEP[k]).join(' · ');
       if (r?.status === 'success') toast('myPOS verbunden');
-      else $('#mperr').textContent = '❌ myPOS hat den Schlüssel abgelehnt (' + (r?.error || 'Fehler') + ').';
+      else $('#mperr').textContent = (ok ? ok + ' · ' : '') + '❌ ' + (r?.error === 'MYPOS_MERCHANT_NOT_CONNECTED' ? 'Händler-Zugang (cli_/sec_) fehlt noch' : r?.error === 'MYPOS_IDS_MISSING' ? 'Partner ID / Application ID fehlen' : 'myPOS: ' + (r?.error || 'Fehler'));
     } catch (err) { $('#mperr').textContent = '⚠️ ' + errMsg(err); }
     btn.disabled = false; btn.textContent = 'Speichern & testen';
     show();
@@ -1161,10 +1169,16 @@ async function viewBolt(sbd) {
     <div class="card"><h3>myPOS-Zugang</h3>
       <div id="mpst" class="s" style="margin-bottom:10px">Lade…</div>
       <form id="mpcf" autocomplete="off">
-        <label class="f">Client-ID<input name="cid" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
-        <label class="f">Client-Secret<input name="sec" type="password" autocomplete="new-password"></label>
+        <div class="s" style="font-weight:600;margin:4px 0">Partnerportal → Integration (Typ „Cash register“)</div>
+        <label class="f">Partner ID (mps-p-…)<input name="pid" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+        <label class="f">Application ID (mps-app-…)<input name="aid" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+        <label class="f">Partner Client ID (client_…)<input name="pcid" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+        <label class="f">Partner Secret (secret_…)<input name="psec" type="password" autocomplete="new-password"></label>
+        <div class="s" style="font-weight:600;margin:10px 0 4px">Partnerportal → Merchants (nach deiner Freigabe)</div>
+        <label class="f">Merchant Client ID (cli_…)<input name="mcid" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+        <label class="f">Merchant Secret (sec_…)<input name="msec" type="password" autocomplete="new-password"></label>
         <button class="btn pri block" type="submit">Speichern &amp; testen</button><div id="mperr" style="color:#b42318;font-size:14px;margin-top:10px"></div></form>
-      <div class="s" style="margin-top:6px">API-Schlüssel aus dem myPOS-Konto. Damit holt die Abrechnung die Kartenzahlungen der Terminals direkt. Das Secret wird verschlüsselt gespeichert und nie angezeigt.</div></div>
+      <div class="s" style="margin-top:6px">Neue myPOS-Schnittstelle (API Gateway – POS). Du kannst auch nur einen Teil eintragen und später ergänzen; leere Secret-Felder ändern nichts. Secrets werden verschlüsselt gespeichert und nie angezeigt.</div></div>
     <div class="card"><h3>Taxi 40100-Zugang</h3>
       <div id="tst" class="s" style="margin-bottom:10px">Lade…</div>
       <form id="tcf" autocomplete="off">
