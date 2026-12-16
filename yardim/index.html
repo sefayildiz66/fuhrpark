@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>YILDIZ Yardım</title>
+<meta name="description" content="Ekranını göster, yardım al.">
+<meta property="og:title" content="YILDIZ Yardım">
+<meta property="og:description" content="Dokun, bağlan, sorunu göster.">
+<meta property="og:image" content="https://sefayildiz66.github.io/fuhrpark/yardim/icon-512.png">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; connect-src wss://kckxddllyfuhzchdqxyx.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#16181d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Yardım">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#16181d;--card:#22252c;--line:#3a3e48;--tx:#f4f5f7;--mut:#a3a9b5;--acc:#ffd23f;--ink:#1c1800;--ok:#34d186;--red:#ff5d5d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:17px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+body{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+button,input{font:inherit;color:inherit}
+button{border:0;cursor:pointer;background:none;padding:0}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
+.screen{height:100dvh;max-width:760px;margin:0 auto;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 12px)}
+.scroll{overflow-y:auto}
+.brand{font-weight:800;letter-spacing:.5px}.brand span{color:var(--acc)}
+h1{font-size:30px;line-height:1.15;margin:0 0 8px;text-wrap:balance}
+p{margin:0;color:var(--mut)}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:12px 18px;border-radius:14px;background:var(--card);font-weight:700;width:100%;text-align:center}
+.btn.pri{background:var(--acc);color:var(--ink)}
+.btn:active{filter:brightness(.88)}
+.btn:disabled{opacity:.45}
+.mid{flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:24px 0}
+.mid h1{margin-bottom:0}.mid p{margin-bottom:12px}
+.field{width:100%;min-height:54px;border-radius:14px;border:2px solid var(--line);background:var(--card);padding:10px 16px;user-select:text;-webkit-user-select:text}
+.field.code{font-size:24px;font-weight:700;letter-spacing:3px;text-align:center;text-transform:uppercase}
+.field::placeholder{color:#7d838f;letter-spacing:0;font-weight:400}
+label{font-size:15px;color:var(--mut);display:block}
+label .field{margin-top:6px;color:var(--tx)}
+.err{color:var(--red);font-weight:600;font-size:15px}
+/* Üst çubuk */
+.top{display:flex;align-items:center;gap:10px;min-height:44px;flex:none}
+.pill{display:flex;align-items:center;gap:8px;flex:1;min-width:0;font-weight:600;font-size:15px}
+.pill b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--acc);flex:none}
+.pill.on .dot{background:var(--ok)}.pill.off .dot{background:var(--red)}
+.leave{min-height:40px;padding:0 14px;border-radius:12px;background:var(--card);color:var(--red);font-weight:700;font-size:15px}
+/* Davet */
+.codebox{background:var(--card);border-radius:18px;padding:18px;text-align:center}
+.codebox .c{font-size:34px;font-weight:800;letter-spacing:3px;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text}
+.row{display:flex;gap:10px}
+.link{color:var(--mut);text-decoration:underline;text-underline-offset:3px;min-height:44px;font-size:15px;align-self:center}
+/* Sahne */
+.stage{position:relative;flex:1;min-height:0;margin:8px 0;border-radius:16px;background:#0c0d10;overflow:hidden}
+.stage.draw{touch-action:none}
+.stage img,.stage video,.stage canvas{position:absolute;display:block}
+.stage video{background:#000}
+.tag{position:absolute;left:10px;top:10px;background:rgba(12,13,16,.82);border-radius:99px;padding:5px 12px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:7px;pointer-events:none;z-index:3}
+.tag .dot{background:var(--red)}
+.guide{position:absolute;inset:0;overflow-y:auto;display:flex;flex-direction:column;padding:20px;z-index:1}
+.guide>div{margin:auto 0}
+.guide h2{font-size:21px;margin:0 0 12px;line-height:1.2}
+.guide ol{margin:0;padding-left:22px;color:var(--tx)}.guide li{margin-bottom:10px;padding-left:4px}.guide li::marker{color:var(--acc);font-weight:800}
+.guide small{display:block;color:var(--mut);font-size:15px}
+.safe{margin-top:14px;font-size:15px;color:var(--acc)}
+.prog{position:absolute;left:0;bottom:0;height:5px;background:var(--acc);width:0;z-index:4}
+/* Küçük resimler */
+.thumbs{display:flex;gap:8px;overflow-x:auto;flex:none;padding:3px 3px 9px}
+.thumbs button{flex:none;width:46px;height:62px;border-radius:9px;background:#0c0d10 center/cover no-repeat;border:2px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:700}
+.thumbs button.sel{border-color:var(--acc)}
+/* Araçlar */
+.tools{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;flex:none;margin-bottom:8px}
+.tool{min-height:54px;border-radius:12px;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:600}
+.tool.sel{background:var(--acc);color:var(--ink)}
+.tool:disabled{opacity:.4}
+.tool.live{background:var(--red);color:#1d0303}
+.tool.main{background:var(--acc);color:var(--ink)}
+.acts{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;flex:none}
+/* Mesaj */
+.bubble{position:absolute;left:10px;right:10px;bottom:12px;background:#f4f5f7;color:#16181d;border-radius:14px;padding:12px 14px;font-weight:600;z-index:5;text-align:left;overflow-wrap:anywhere;max-height:45%;overflow-y:auto;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+.bubble small{display:block;font-weight:500;color:#565c68;font-size:13px}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet>div{background:var(--bg);width:100%;max-width:760px;border-radius:20px 20px 0 0;padding:14px 16px calc(env(safe-area-inset-bottom) + 14px);max-height:75dvh;display:flex;flex-direction:column;gap:10px}
+.log{overflow-y:auto;display:flex;flex-direction:column;gap:8px;min-height:90px}
+.log div{background:var(--card);border-radius:14px;padding:9px 13px;max-width:82%;align-self:flex-start;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.log .me{align-self:flex-end;background:var(--acc);color:var(--ink)}
+.log p{margin:auto;text-align:center}
+.sheet form{display:flex;gap:8px}.sheet form .btn{width:auto;flex:none}
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 64px);transform:translateX(-50%);background:#f4f5f7;color:#16181d;font-weight:600;border-radius:14px;padding:11px 16px;z-index:40;width:max-content;max-width:88vw;text-align:center;font-size:15px;box-shadow:0 0 0 2px #16181d,0 8px 28px rgba(0,0,0,.45)}
+</style>
+</head>
+<body>
+
+<!-- Başlangıç -->
+<main class="screen scroll" id="sHome">
+  <div class="brand">YILDIZ <span>YARDIM</span></div>
+  <div class="mid">
+    <h1>Sorunu göster, birlikte çözelim</h1>
+    <p>Biri ekranını gösterir, diğeri nereye basacağını üstüne çizer.</p>
+    <button class="btn pri" id="bHelp">Yardım edeceğim</button>
+    <button class="btn" id="bGet">Yardım istiyorum</button>
+  </div>
+</main>
+
+<!-- Arkadaş: kod / isim -->
+<main class="screen scroll" id="sJoin" hidden>
+  <div class="brand">YILDIZ <span>YARDIM</span></div>
+  <form class="mid" id="fJoin" autocomplete="off">
+    <h1 id="jTitle">Yardıma bağlan</h1>
+    <p>Sadece senin yolladığın görüntüler görünür. Telefonunun geri kalanını kimse göremez.</p>
+    <label id="lCode">Sana verilen kod<input class="field code" id="iCode" maxlength="9" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD-EFGH"></label>
+    <label>Adın<input class="field" id="iName" maxlength="30" autocomplete="given-name" placeholder="Örneğin Ali"></label>
+    <div class="err" id="jErr" role="alert" hidden></div>
+    <button class="btn pri">Bağlan</button>
+    <button class="link" type="button" id="jBack">Geri</button>
+  </form>
+</main>
+
+<!-- Yardım eden: davet -->
+<main class="screen scroll" id="sInvite" hidden>
+  <div class="top"><div class="pill" id="pInv"><i class="dot"></i><b></b></div><button class="leave" id="bInvLeave">Kapat</button></div>
+  <div class="mid">
+    <h1>Linki arkadaşına yolla</h1>
+    <p>Linke basıp bağlanınca bu ekran kendiliğinden açılır. Bu sayfayı açık tut.</p>
+    <button class="btn pri" id="bShare">Linki yolla</button>
+    <button class="btn" id="bCopy">Linki kopyala</button>
+    <div class="codebox"><p style="margin:0 0 4px">Uygulama onda kuruluysa bu kodu yazsın</p><div class="c" id="cShow"></div></div>
+    <button class="link" id="bNew">Yeni link oluştur, eskisi kapansın</button>
+  </div>
+</main>
+
+<!-- Görüşme -->
+<main class="screen" id="sCall" hidden>
+  <div class="top"><div class="pill" id="pCall"><i class="dot"></i><b></b></div><button class="leave" id="bLeave">Bitir</button></div>
+  <div class="stage" id="stage">
+    <div class="guide" id="guide"></div>
+    <img id="mImg" alt="Paylaşılan görüntü" hidden><video id="mVid" playsinline muted autoplay hidden></video>
+    <canvas id="cv" hidden></canvas>
+    <div class="tag" id="tag" hidden><i class="dot"></i><span></span></div>
+    <button class="bubble" id="bubble" hidden></button>
+    <div class="prog" id="prog"></div>
+  </div>
+  <div class="thumbs" id="thumbs" hidden></div>
+  <div class="tools" id="tools" hidden>
+    <button class="tool" data-t="arrow"><svg viewBox="0 0 24 24"><path d="M19 5 5 19M5 9v10h10"/></svg>Ok</button>
+    <button class="tool" data-t="circle"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>Daire</button>
+    <button class="tool" data-t="pen"><svg viewBox="0 0 24 24"><path d="M4 20l4-1L19 8l-3-3L5 16z"/></svg>Kalem</button>
+    <button class="tool" id="tUndo"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2"/></svg>Geri al</button>
+    <button class="tool" id="tClear"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>Sil</button>
+  </div>
+  <div class="acts">
+    <button class="tool" id="aImg"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m5 17 5-5 4 4 2-2 3 3"/><circle cx="15" cy="9" r="1"/></svg><span>Görüntü yolla</span></button>
+    <button class="tool" id="aCam" hidden><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M8 7l1.5-3h5L16 7"/><circle cx="12" cy="13.5" r="3.5"/></svg><span>Kamera</span></button>
+    <button class="tool" id="aScr" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6M12 17v4"/></svg><span>Canlı ekran</span></button>
+    <button class="tool" id="aMic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Konuş</span></button>
+    <button class="tool" id="aMsg"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg><span>Mesaj</span></button>
+  </div>
+</main>
+
+<div class="sheet" id="sheet" hidden><div role="dialog" aria-label="Mesajlar">
+  <div class="top"><div class="pill"><b>Mesajlar</b></div><button class="leave" id="bSheetX" style="color:var(--tx)">Kapat</button></div>
+  <div class="log" id="log"></div>
+  <form id="fMsg" autocomplete="off"><input class="field" id="iMsg" maxlength="1000" placeholder="Mesaj yaz" aria-label="Mesaj yaz"><button class="btn pri">Yolla</button></form>
+</div></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<audio id="aud" autoplay playsinline></audio>
+
+<script>
+'use strict';
+const WS = 'wss://kckxddllyfuhzchdqxyx.supabase.co/realtime/v1/websocket?vsn=1.0.0&apikey=';
+const KEY = 'sb_publishable_BQMlmkgUgvmkP1gQcDaoEQ_6C-dEgP7';
+const ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const CHUNK = 60000, ALIVE = 13000, MAX_IMG = 12;
+const $ = id => document.getElementById(id);
+const store = {get(k){try{return localStorage.getItem('yardim.'+k)}catch{return null}}, set(k,v){try{v==null?localStorage.removeItem('yardim.'+k):localStorage.setItem('yardim.'+k,v)}catch{}}};
+const rid = (n=8) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2,'0')).join('');
+const cleanCode = s => (s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const showCode = c => c.slice(0,4)+'-'+c.slice(4);
+const validCode = c => c.length===8 && [...c].every(x => ABC.includes(x));
+function newCode(){ let s=''; while(s.length<8){ const b=crypto.getRandomValues(new Uint8Array(1))[0]; if(b<248) s+=ABC[b%31]; } return s; }
+const DEV = store.get('dev') || rid(); store.set('dev', DEV);
+const ME = rid();
+
+/* ---------- Durum ---------- */
+let role = null, code = '', net = null, peer = null;   // peer: {id,dev,name,seen,away}
+let imgs = [], cur = null, shapes = {}, liveShape = null; // cur: resim id | 'live' | null
+let tool = 'arrow', msgs = [], unread = 0;
+
+/* ---------- Ekranlar ---------- */
+function screen(id){ for(const s of ['sHome','sJoin','sInvite','sCall']) $(s).hidden = s!==id; if(id==='sCall') layout(); }
+let toastT; function toast(t, ms=3200){ $('toast').textContent=t; $('toast').hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>$('toast').hidden=true, ms); }
+const link = () => location.origin + location.pathname + '#' + code;
+
+/* ---------- Şifreleme: anahtar koddan türetilir, sunucu içeriği okuyamaz ---------- */
+async function derive(c){
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(c), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:250000,salt:new TextEncoder().encode('yildiz-yardim-v1')}, base, 384));
+  const topic = 'realtime:yardim-' + Array.from(bits.slice(0,16), b=>b.toString(16).padStart(2,'0')).join('');
+  const key = await crypto.subtle.importKey('raw', bits.slice(16), 'AES-GCM', false, ['encrypt','decrypt']);
+  return {topic, key};
+}
+function b64(u8){ let s=''; for(let i=0;i<u8.length;i+=8192) s+=String.fromCharCode.apply(null, u8.subarray(i,i+8192)); return btoa(s); }
+function unb64(s){ const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; }
+
+/* ---------- Bağlantı (Supabase Realtime, hiçbir şey kaydedilmez) ---------- */
+class Net {
+  constructor(topic, key, onMsg, onState){ Object.assign(this,{topic,key,onMsg,onState,ref:0,up:false,dead:false,tries:0,out:Promise.resolve(),inn:Promise.resolve()}); this.open(); }
+  raw(o){ if(this.ws && this.ws.readyState===1) this.ws.send(JSON.stringify(o)); }
+  open(){
+    if(this.dead) return;
+    clearTimeout(this.rt); clearInterval(this.hb);
+    const ws = this.ws = new WebSocket(WS+KEY);
+    this.jref = String(++this.ref); this.hbWait = 0;
+    const to = setTimeout(()=>{ if(!this.up && this.ws===ws) this.lost(ws); }, 9000);
+    ws.onopen = () => this.raw({topic:this.topic,event:'phx_join',payload:{config:{broadcast:{self:false,ack:false},presence:{key:''},private:false}},ref:this.jref,join_ref:this.jref});
+    ws.onmessage = e => {
+      if(this.ws!==ws) return;
+      const m = JSON.parse(e.data);
+      if(m.topic==='phoenix'){ this.hbWait=0; return; }
+      if(m.topic!==this.topic) return;
+      if(m.event==='phx_reply' && m.ref===this.jref){
+        clearTimeout(to);
+        if(m.payload.status!=='ok') return this.lost(ws);
+        this.up=true; this.tries=0; this.onState(true);
+        this.hb=setInterval(()=>{ if(this.hbWait>1) return this.lost(ws); this.hbWait++; this.raw({topic:'phoenix',event:'heartbeat',payload:{},ref:String(++this.ref)}); }, 15000);
+      } else if(m.event==='broadcast' && m.payload.event==='m') this.recv(m.payload.payload.d);
+      else if(m.event==='phx_close' || m.event==='phx_error') this.lost(ws);
+    };
+    ws.onclose = ws.onerror = () => { clearTimeout(to); this.lost(ws); };
+  }
+  lost(ws){
+    if(this.ws!==ws || this.dead) return;
+    this.ws=null; this.up=false; clearInterval(this.hb); try{ws.close()}catch{}
+    this.onState(false);
+    this.rt=setTimeout(()=>this.open(), Math.min(8000, 400*2**this.tries++));
+  }
+  kick(){ if(!this.dead && !this.up){ this.tries=0; const w=this.ws; this.ws=null; try{w&&w.close()}catch{} this.open(); } }
+  send(o){ // sıra korunur
+    const task = this.out.then(async()=>{
+      if(!this.up) return false;
+      const iv=crypto.getRandomValues(new Uint8Array(12));
+      const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv}, this.key, new TextEncoder().encode(JSON.stringify({f:ME,r:role,...o}))));
+      const all=new Uint8Array(12+ct.length); all.set(iv); all.set(ct,12);
+      if(!this.up) return false;
+      this.raw({topic:this.topic,event:'broadcast',payload:{type:'broadcast',event:'m',payload:{d:b64(all)}},ref:String(++this.ref),join_ref:this.jref});
+      return true;
+    }).catch(()=>false);
+    this.out=task; return task;
+  }
+  recv(d){
+    this.inn=this.inn.then(async()=>{
+      let m; try{ const u=unb64(d); m=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)}, this.key, u.slice(12)))); }catch{ return; }
+      if(!this.dead) await this.onMsg(m);
+    }).catch(e=>console.error(e));
+  }
+  close(){ this.dead=true; clearTimeout(this.rt); clearInterval(this.hb); try{this.ws&&this.ws.close()}catch{} }
+}
+const send = o => net ? net.send(peer ? {to:peer.id,...o} : o) : Promise.resolve(false);
+const hello = (re) => net && net.send({t:'hello', dev:DEV, name:store.get('name')||'', has:imgs.map(i=>i.id), with:role==='helper'&&peer?peer.dev:null, re:!!re, away:document.hidden});
+
+/* ---------- Oturum ---------- */
+let beat, starting=0, busy=false;
+async function start(r, c){
+  const my=++starting;
+  role=r; code=c; peer=null; imgs=[]; cur=null; shapes={}; msgs=[]; unread=0; liveShape=null;
+  renderLog(); buildUI(); status();
+  const k = await derive(c);
+  if(my!==starting) return;
+  net = new Net(k.topic, k.key, onMsg, up => { if(up) hello(); status(); });
+  clearInterval(beat);
+  beat = setInterval(()=>{ if(!document.hidden) hello(true); status(); }, 4000);
+  wake();
+}
+async function stop(){
+  starting++; clearInterval(beat);
+  stopCam(); stopMic(); closePC();
+  const n=net; if(n){ await Promise.race([n.send({t:'bye'}), new Promise(r=>setTimeout(r,600))]); setTimeout(()=>n.close(),150); }
+  net=null; peer=null; role=null; $('sheet').hidden=true; $('bubble').hidden=true;
+  for(const i of imgs) URL.revokeObjectURL(i.url);
+  imgs=[]; cur=null; try{wl&&wl.release()}catch{}
+}
+const online = () => peer && !peer.away && Date.now()-peer.seen < ALIVE;
+function status(){
+  const other = role==='helper' ? (peer&&peer.name||'Arkadaşın') : (peer&&peer.name||'Yardım eden');
+  let t, c='';
+  if(!net || !net.up) t='Bağlanıyor…', c=net&&net.tries>1?'off':'';
+  else if(!peer) t = role==='helper' ? 'Arkadaşın bekleniyor' : busy ? 'Meşgul, sıra bekleniyor' : 'Yardım edecek kişi bekleniyor';
+  else if(online()) t=other+' bağlı', c='on';
+  else t=other+' şu an uygulamada değil';
+  for(const p of ['pInv','pCall']){ $(p).className='pill '+c; $(p).querySelector('b').textContent=t; }
+}
+
+async function onMsg(m){
+  if(m.r===role || m.f===ME || (m.to && m.to!==ME)) return;
+  if(m.t==='busy'){ busy=true; toast('Şu an başka biri bağlı. Sıra gelince kendiliğinden bağlanırsın.',5000); return status(); }
+  if(m.t==='hello'){
+    if(role==='friend'){ if(m.with && m.with!==DEV){ if(peer){ closePC(); peer=null; render(); } return status(); } busy=false; }
+    const isNew = !peer || peer.id!==m.f;
+    if(isNew && peer && peer.dev!==m.dev && Date.now()-peer.seen<ALIVE){ net.send({t:'busy',to:m.f}); return; }
+    if(isNew){
+      const again = peer && peer.dev===m.dev;
+      closePC();
+      peer={id:m.f,dev:m.dev};
+      if(remoteLive){ remoteLive=false; if(cur==='live') cur=imgs.length?imgs.at(-1).id:null; }
+      if(role==='helper') screen('sCall');
+      if(!again){ toast((m.name||(role==='helper'?'Arkadaşın':'Yardım eden'))+' bağlandı'); if(navigator.vibrate) try{navigator.vibrate(120)}catch{} }
+      if(stream || mic) makePC();
+    }
+    const back = peer.away && !m.away;
+    Object.assign(peer,{name:m.name,seen:Date.now(),away:m.away});
+    if(!m.re || isNew) hello(true);
+    if(isNew || back || !m.re){
+      if(role==='helper') sync();
+      if(stream) send({t:'live',on:true,k:liveKind});
+      if(pc && (pc.connectionState==='failed'||pc.connectionState==='disconnected')) pc.restartIce();
+    }
+    // karşıda eksik kalan son görüntü kendiliğinden yeniden gider
+    const last=imgs.at(-1); if(last && last.mine && !m.away && !m.has.includes(last.id) && Date.now()-(last.at||0)>7000) sendImg(last);
+    if(isNew || back) render(); return status();
+  }
+  if(!peer || m.f!==peer.id) return;
+  peer.seen=Date.now(); if(m.t!=='away') peer.away=false;
+  switch(m.t){
+    case 'away': peer.away=true; break;
+    case 'bye': closePC(); remoteLive=false; if(cur==='live') cur=imgs.length?imgs.at(-1).id:null; peer.away=true; peer.seen=0; toast((peer.name||'Karşı taraf')+' ayrıldı'); render(); break;
+    case 'img': await gotChunk(m); break;
+    case 'got': { const i=imgs.find(x=>x.id===m.id); if(i){ i.got=true; toast('Görüntü ulaştı'); } break; }
+    case 'need': { const i=imgs.find(x=>x.id===m.id); if(i) sendImg(i); break; }
+    case 'state': if(role==='friend'){ if(m.cur && m.cur!=='live'){ shapes[m.cur]=m.s||[]; if(!imgs.some(i=>i.id===m.cur) && !parts[m.cur]) send({t:'need',id:m.cur}); } liveShape=null; cur=m.cur; render(); } break;
+    case 'draw': if(role==='friend'){ shapes[m.id]=m.s; liveShape=null; if(cur!==m.id){cur=m.id;render()} else paint(); } break;
+    case 'stroke': if(role==='friend' && cur===m.id){ liveShape=m.s; paint(); } break;
+    case 'live': remoteLive=m.on; remoteKind=m.k; if(role==='helper'){ if(m.on){cur='live';} else if(cur==='live') cur=imgs.length?imgs.at(-1).id:null; sync(); } render(); break;
+    case 'msg': msgs.push({t:String(m.x).slice(0,1000)}); renderLog(); if($('sheet').hidden){ unread++; bubble(m.x); } acts(); break;
+    case 'sdp': await gotSDP(m); break;
+    case 'ice': await gotICE(m); break;
+  }
+  status();
+}
+const sync = () => role==='helper' && send({t:'state',cur,s:cur&&cur!=='live'?(shapes[cur]||[]):null});
+
+/* ---------- Görüntüler ---------- */
+const parts = {};
+async function addFile(blob){
+  let bmp;
+  try{ bmp = await createImageBitmap(blob); }
+  catch{ bmp = await new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=no; i.src=URL.createObjectURL(blob); }); }
+  return addFrame(bmp, bmp.width, bmp.height);
+}
+async function addFrame(src, w, h){
+  const k=Math.min(1, 1600/Math.max(w,h)), c=document.createElement('canvas');
+  c.width=Math.round(w*k); c.height=Math.round(h*k);
+  const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(src,0,0,c.width,c.height);
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.78));
+  const i={id:rid(5),w:c.width,h:c.height,blob:b,url:URL.createObjectURL(b),mine:true};
+  pushImg(i); return i;
+}
+function pushImg(i){
+  imgs.push(i);
+  while(imgs.length>MAX_IMG){ const o=imgs.shift(); URL.revokeObjectURL(o.url); delete shapes[o.id]; }
+}
+async function sendImg(i){
+  if(i.sending) return; i.sending=true;
+  const u=new Uint8Array(await i.blob.arrayBuffer()), n=Math.ceil(u.length/CHUNK); let ok=true;
+  for(let j=0;j<n && ok;j++){
+    ok=await send({t:'img',id:i.id,j,n,w:i.w,h:i.h,d:b64(u.subarray(j*CHUNK,(j+1)*CHUNK))});
+    prog((j+1)/n); await new Promise(r=>setTimeout(r,30));
+  }
+  i.sending=false; i.at=ok?Date.now():0; prog(0);
+  if(!ok) toast('Bağlantı koptu. Geri gelince görüntü yeniden yollanır.');
+}
+async function gotChunk(m){
+  if(imgs.some(i=>i.id===m.id)){ if(m.j===m.n-1) send({t:'got',id:m.id}); return; }
+  if(!(m.n>0 && m.n<200)) return;
+  const p=parts[m.id] ||= {a:[],c:0,ask:0};
+  if(!p.a[m.j]){ p.a[m.j]=unb64(m.d); p.c++; }
+  prog(p.c/m.n); clearTimeout(p.to);
+  if(p.c<m.n){ p.to=setTimeout(()=>{ if(p.ask++<4) send({t:'need',id:m.id}); else { delete parts[m.id]; prog(0); } }, 6000); return; }
+  delete parts[m.id]; prog(0);
+  const b=new Blob(p.a,{type:'image/jpeg'});
+  pushImg({id:m.id,w:m.w,h:m.h,blob:b,url:URL.createObjectURL(b)});
+  send({t:'got',id:m.id});
+  if(role==='helper'){ cur=m.id; sync(); }
+  render();
+}
+let progT; function prog(v){ $('prog').style.width=(v*100)+'%'; clearTimeout(progT); if(v>=1) progT=setTimeout(()=>$('prog').style.width=0,400); }
+async function pickFiles(list){
+  for(const f of list){
+    try{ const i=await addFile(f); cur=i.id; render(); if(role==='helper') sync(); await sendImg(i); }
+    catch(e){ console.error(e); toast('Bu dosya açılamadı. Başka bir görüntü dene.'); }
+  }
+  if(role==='helper') sync();
+  if(!online()) toast(role==='friend'?'Yardım eden bağlanınca görüntü ona gider.':'Arkadaşın dönünce görüntüyü görür.');
+}
+
+/* ---------- Canlı: ses, kamera, ekran (WebRTC, doğrudan telefondan telefona) ---------- */
+let pc=null, making=false, ignore=false, iceQ=[], stream=null, liveKind='', mic=null, vSend=null, aSend=null, remoteLive=false, remoteKind='', remoteV=null, failT;
+function makePC(){
+  if(pc || !peer) return pc;
+  const p = pc = new RTCPeerConnection({iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}]});
+  making=false; ignore=false; iceQ=[]; vSend=aSend=null;
+  p.onicecandidate = e => { if(e.candidate && pc===p) send({t:'ice',c:e.candidate.toJSON()}); };
+  p.onnegotiationneeded = async()=>{ try{ making=true; await p.setLocalDescription(); if(pc===p) send({t:'sdp',d:p.localDescription.toJSON()}); }catch(e){console.error(e)} finally{ making=false; } };
+  p.ontrack = e => {
+    if(e.track.kind==='audio'){ $('aud').srcObject=new MediaStream([e.track]); playAudio(); }
+    else { remoteV=new MediaStream([e.track]); render(); }
+  };
+  p.onconnectionstatechange = () => {
+    if(pc!==p) return; clearTimeout(failT);
+    if(p.connectionState==='failed'){ p.restartIce(); failT=setTimeout(()=>{ if(pc===p && p.connectionState!=='connected') toast('Ses ve kamera bu internette kurulamadı. İkinizden biri WiFi deneyebilir. Görüntü yollamak çalışır.',7000); },9000); }
+  };
+  if(stream) vSend=p.addTrack(stream.getVideoTracks()[0],stream);
+  if(mic) aSend=p.addTrack(mic.getAudioTracks()[0],mic);
+  return p;
+}
+function closePC(){ clearTimeout(failT); if(pc){ const p=pc; pc=null; p.onconnectionstatechange=null; p.close(); } remoteV=null; $('aud').srcObject=null; }
+async function gotSDP(m){
+  const p=makePC(), d=m.d, polite=role==='friend';
+  const clash = d.type==='offer' && (making || p.signalingState!=='stable');
+  ignore = !polite && clash; if(ignore) return;
+  await p.setRemoteDescription(d);
+  for(const c of iceQ.splice(0)) try{ await p.addIceCandidate(c) }catch{}
+  if(d.type==='offer'){ await p.setLocalDescription(); send({t:'sdp',d:p.localDescription.toJSON()}); }
+}
+async function gotICE(m){
+  const p=pc; if(!p) return;
+  if(!p.remoteDescription){ iceQ.push(m.c); return; }
+  try{ await p.addIceCandidate(m.c); }catch(e){ if(!ignore) console.warn(e); }
+}
+function playAudio(){ $('aud').play().catch(()=>{ toast('Sesi duymak için ekrana dokun',5000); addEventListener('pointerup',()=>$('aud').play().catch(()=>{}),{once:true}); }); }
+const denied = (e,what) => toast(e&&e.name==='NotAllowedError' ? what+' izni verilmedi. Telefonun ayarlarından açabilirsin.' : what+' açılamadı.',5000);
+async function toggleMic(){
+  if(mic){ stopMic(); return acts(); }
+  try{ mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}); }catch(e){ return denied(e,'Mikrofon'); }
+  if(!role){ stopMic(); return; }
+  const t=mic.getAudioTracks()[0]; t.onended=()=>{ stopMic(); acts(); };
+  if(pc) aSend=pc.addTrack(t,mic); else if(makePC()){} else toast('Karşı taraf bağlanınca seni duyar');
+  if($('aud').srcObject) playAudio();
+  acts();
+}
+function stopMic(){ if(!mic) return; mic.getTracks().forEach(t=>{t.onended=null;t.stop()}); mic=null; if(pc&&aSend) try{pc.removeTrack(aSend)}catch{} aSend=null; }
+async function toggleLive(kind){
+  if(stream){ const same=liveKind===kind; stopCam(); if(same) return; }
+  let s; try{ s = kind==='cam' ? await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}}) : await navigator.mediaDevices.getDisplayMedia({video:{frameRate:15}}); }
+  catch(e){ if(kind==='cam') denied(e,'Kamera'); return; }
+  if(!role){ s.getTracks().forEach(t=>t.stop()); return; }
+  stream=s; liveKind=kind; const t=s.getVideoTracks()[0]; t.onended=()=>stopCam();
+  if(pc) vSend=pc.addTrack(t,s); else makePC();
+  send({t:'live',on:true,k:kind}); cur='live'; render();
+}
+function stopCam(){
+  if(!stream) return; stream.getTracks().forEach(t=>{t.onended=null;t.stop()}); stream=null;
+  if(pc&&vSend) try{pc.removeTrack(vSend)}catch{} vSend=null;
+  send({t:'live',on:false}); if(cur==='live') cur=imgs.length?imgs.at(-1).id:null; render();
+}
+
+/* ---------- Sahne ---------- */
+const vid=$('mVid'), img=$('mImg'), cv=$('cv'), ctx=cv.getContext('2d');
+let box={w:1,h:1};
+function render(){
+  const i=imgs.find(x=>x.id===cur), live=cur==='live', src=live?(role==='friend'?stream:remoteV):null;
+  img.hidden=!i; if(i && img.dataset.id!==i.id){ img.dataset.id=i.id; img.src=i.url; }
+  vid.hidden=!src; if(vid.srcObject!==src){ vid.srcObject=src; if(src) vid.play().catch(()=>{}); }
+  cv.hidden=!i && !src;
+  $('guide').hidden=!!(i||src);
+  $('tag').hidden=!src; if(src) $('tag').querySelector('span').textContent = role==='friend' ? 'Canlı, karşı taraf görüyor' : 'Canlı, çizmek için dokun';
+  $('stage').classList.toggle('draw', role==='helper' && !!(i||src));
+  guide(); thumbs(); acts(); layout();
+}
+function layout(){
+  const s=$('stage'), W=s.clientWidth, H=s.clientHeight, i=imgs.find(x=>x.id===cur);
+  let w,h; if(i){w=i.w;h=i.h} else if(!vid.hidden && vid.videoWidth){w=vid.videoWidth;h=vid.videoHeight} else if(!vid.hidden){w=W;h=H} else return;
+  const k=Math.min(W/w,H/h); w*=k; h*=k; box={w,h};
+  const st=`left:${(W-w)/2}px;top:${(H-h)/2}px;width:${w}px;height:${h}px`;
+  img.style.cssText=st; vid.style.cssText=st; cv.style.cssText=st;
+  const d=Math.min(3,devicePixelRatio||1); cv.width=Math.round(w*d); cv.height=Math.round(h*d); ctx.setTransform(d,0,0,d,0,0); paint();
+}
+vid.addEventListener('resize',layout); vid.addEventListener('loadedmetadata',layout); addEventListener('resize',layout);
+new ResizeObserver(layout).observe($('stage'));
+function path(s){
+  const P=s.p.map(([x,y])=>[x*box.w,y*box.h]), a=P[0], b=P.at(-1); ctx.beginPath();
+  if(s.k==='arrow'){ // ucu dokunup bırakılan yer
+    const an=Math.atan2(b[1]-a[1],b[0]-a[0]), L=Math.min(30,Math.max(16,Math.hypot(b[0]-a[0],b[1]-a[1])*.35));
+    ctx.moveTo(...a); ctx.lineTo(...b);
+    for(const o of [2.6,-2.6]){ ctx.moveTo(...b); ctx.lineTo(b[0]+L*Math.cos(an+o),b[1]+L*Math.sin(an+o)); }
+  } else if(s.k==='circle'){
+    const rx=Math.max(14,Math.abs(b[0]-a[0])/2), ry=Math.max(14,Math.abs(b[1]-a[1])/2);
+    ctx.ellipse((a[0]+b[0])/2,(a[1]+b[1])/2,rx,ry,0,0,7);
+  } else { ctx.moveTo(...a); for(let j=1;j<P.length;j++) ctx.lineTo(...P[j]); if(P.length===1) ctx.lineTo(a[0]+.1,a[1]); }
+}
+function paint(){
+  ctx.clearRect(0,0,box.w,box.h); if(!cur || cur==='live') return;
+  const all=[...(shapes[cur]||[])]; if(liveShape) all.push(liveShape);
+  ctx.lineCap=ctx.lineJoin='round';
+  for(const s of all){ if(!s||!s.p||!s.p.length) continue; path(s); ctx.strokeStyle='#fff'; ctx.lineWidth=9; ctx.stroke(); ctx.strokeStyle='#ff1f4b'; ctx.lineWidth=5; ctx.stroke(); }
+  if(role==='helper'){ const n=(shapes[cur]||[]).length; $('tUndo').disabled=$('tClear').disabled=!n; }
+}
+/* çizim, sadece yardım eden */
+let drag=null, lastS=0;
+const pos=e=>{ const r=cv.getBoundingClientRect(), f=v=>Math.round(Math.min(1,Math.max(0,v))*1e4)/1e4; return [f((e.clientX-r.left)/r.width),f((e.clientY-r.top)/r.height)]; };
+cv.addEventListener('pointerdown',e=>{
+  if(role!=='helper' || drag) return; e.preventDefault();
+  const p=pos(e); drag=e.pointerId; try{cv.setPointerCapture(drag)}catch{}
+  liveShape={k:tool,p:[p]};
+  if(cur==='live') freeze();
+});
+cv.addEventListener('pointermove',e=>{
+  if(e.pointerId!==drag || !liveShape) return; const p=pos(e);
+  if(tool==='pen'){ const q=liveShape.p.at(-1); if(Math.hypot((p[0]-q[0])*box.w,(p[1]-q[1])*box.h)>3 && liveShape.p.length<600) liveShape.p.push(p); } else liveShape.p[1]=p;
+  paint(); const n=Date.now(); if(n-lastS>110 && cur!=='live'){ lastS=n; send({t:'stroke',id:cur,s:liveShape}); }
+});
+function drop(e){
+  if(e.pointerId!==drag) return; drag=null; const s=liveShape; liveShape=null; if(!s) return;
+  if(s.k!=='pen'){
+    const a=s.p[0], b=s.p[1]||a;
+    if(Math.hypot((b[0]-a[0])*box.w,(b[1]-a[1])*box.h)<12){ // sadece dokunma: o noktayı göster
+      const dx=46/box.w, dy=46/box.h, sx=a[0]>.5?-1:1, sy=a[1]>.5?-1:1;
+      s.p = s.k==='arrow' ? [[a[0]+sx*dx*1.5,a[1]+sy*dy*1.5],a] : [[a[0]-dx*.6,a[1]-dy*.6],[a[0]+dx*.6,a[1]+dy*.6]];
+    }
+  }
+  const put=id=>{ if(!id||id==='live') return; (shapes[id] ||= []).push(s); if(shapes[id].length>60) shapes[id].shift(); paint(); send({t:'draw',id,s:shapes[id]}); };
+  if(cur==='live') freezing ? freezing.then(put) : 0; else put(cur);
+}
+cv.addEventListener('pointerup',drop); cv.addEventListener('pointercancel',drop);
+let freezing=null;
+function freeze(){ // canlı görüntüde çizince kare donar, ok kaymaz
+  if(!vid.videoWidth){ liveShape=null; drag=null; return; }
+  return freezing=addFrame(vid,vid.videoWidth,vid.videoHeight).then(i=>{ cur=i.id; freezing=null; render(); sendImg(i).then(()=>{ sync(); }); return i.id; });
+}
+$('tUndo').onclick=()=>{ const s=shapes[cur]; if(s&&s.length){ s.pop(); paint(); send({t:'draw',id:cur,s}); } };
+$('tClear').onclick=()=>{ if(shapes[cur]){ shapes[cur]=[]; paint(); send({t:'draw',id:cur,s:[]}); } };
+for(const b of document.querySelectorAll('[data-t]')) b.onclick=()=>{ tool=b.dataset.t; tools(); };
+function tools(){ for(const b of document.querySelectorAll('[data-t]')){ b.classList.toggle('sel',b.dataset.t===tool); b.setAttribute('aria-pressed',b.dataset.t===tool); } }
+
+const mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+const canScreen = !mobile && !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+function guide(){
+  const g=$('guide'); if(g.hidden) return;
+  if(role==='helper'){ g.innerHTML='<div><h2>Şimdi arkadaşının görüntüsünü bekle</h2><p>Ekran görüntüsü veya kamera gelince burada açılır. Parmağınla üstüne çizersin, o da anında görür.</p></div>'; return; }
+  const key=isIOS?'Yan tuş ile ses açma tuşuna aynı anda bas.':/Android/i.test(navigator.userAgent)?'Güç ile ses kısma tuşuna aynı anda bas.':'';
+  g.innerHTML = canScreen
+    ? '<div><h2>Ekranını göster</h2><ol><li>Aşağıdan <b>Canlı ekran</b>a bas</li><li>Göstermek istediğin pencereyi seç</li><li>Çizilen oku burada takip et</li></ol><p class="safe">Banka ve şifre ekranlarını gösterme.</p></div>'
+    : '<div><h2>Sorunu göster</h2><ol><li>Sorun olan ekrana git ve ekran görüntüsü al<small>'+key+'</small></li><li>Buraya geri dön</li><li>Aşağıdan <b>Görüntü</b> düğmesine bas ve onu seç</li></ol><p>Başka bir cihazı göstereceksen <b>Kamera</b>yı aç.</p><p class="safe">Banka ve şifre ekranlarını yollama.</p></div>';
+}
+function thumbs(){
+  const el=$('thumbs'); el.hidden = role!=='helper' || (!imgs.length) || (imgs.length<2 && !remoteLive); if(el.hidden) return;
+  el.textContent='';
+  const add=(id,n)=>{ const b=document.createElement('button'), i=imgs.find(x=>x.id===id); if(i) b.style.backgroundImage=`url(${i.url})`; else b.textContent='Canlı'; b.className=id===cur?'sel':''; b.setAttribute('aria-label',i?n+'. görüntü':'Canlı görüntü'); b.onclick=()=>{ cur=id; liveShape=null; sync(); render(); }; el.append(b); if(id===cur) requestAnimationFrame(()=>b.scrollIntoView({block:'nearest',inline:'nearest'})); };
+  if(remoteLive) add('live'); imgs.forEach((i,n)=>add(i.id,n+1));
+}
+function set(b,on,t){ $(b).classList.toggle('live',on); $(b).querySelector('span').textContent=t; $(b).setAttribute('aria-pressed',on); }
+function acts(){
+  $('tools').hidden = role!=='helper' || (!imgs.length && !remoteLive);
+  set('aMic',!!mic,mic?'Sesi kapat':'Konuş'); set('aCam',!!stream&&liveKind==='cam','Kamera'); set('aScr',!!stream&&liveKind==='scr','Canlı ekran');
+  if(stream){ $(liveKind==='cam'?'aCam':'aScr').querySelector('span').textContent='Durdur'; }
+  $('aMsg').querySelector('span').textContent = unread ? 'Mesaj ('+unread+')' : 'Mesaj';
+}
+function buildUI(){
+  const cam=!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  $('aCam').hidden = role!=='friend' || !cam; $('aScr').hidden = role!=='friend' || !canScreen; $('aMic').hidden=!cam;
+  $('aImg').classList.toggle('main', role==='friend'&&!canScreen); $('aScr').classList.toggle('main', canScreen); $('aImg').querySelector('span').textContent = role==='friend'?'Görüntü':'Görüntü yolla';
+  tools(); $('cShow').textContent=showCode(code); screen(role==='helper'?'sInvite':'sCall'); render();
+}
+
+/* ---------- Mesaj ---------- */
+let bubT; function bubble(t){ const b=$('bubble'); b.textContent=''; const s=document.createElement('small'); s.textContent=(peer&&peer.name)||'Mesaj'; b.append(s,t); b.hidden=false; clearTimeout(bubT); bubT=setTimeout(()=>b.hidden=true,12000); }
+function renderLog(){ const l=$('log'); l.textContent=''; if(!msgs.length){ const p=document.createElement('p'); p.textContent='Henüz mesaj yok.'; l.append(p); } for(const m of msgs){ const d=document.createElement('div'); d.textContent=m.t; if(m.me) d.className='me'; l.append(d); } l.scrollTop=l.scrollHeight; }
+function openSheet(){ unread=0; $('bubble').hidden=true; $('sheet').hidden=false; acts(); renderLog(); $('iMsg').focus(); }
+$('aMsg').onclick=$('bubble').onclick=openSheet; $('bSheetX').onclick=()=>$('sheet').hidden=true;
+$('sheet').onclick=e=>{ if(e.target===$('sheet')) $('sheet').hidden=true; };
+$('fMsg').onsubmit=async e=>{ e.preventDefault(); const x=$('iMsg').value.trim(); if(!x) return; if(!online()) return toast('Karşı taraf şu an uygulamada değil. Dönünce yolla.'); if(!await send({t:'msg',x})) return toast('Bağlantı yok. Birazdan tekrar dene.'); $('iMsg').value=''; msgs.push({t:x,me:1}); renderLog(); };
+
+/* ---------- Düğmeler ---------- */
+$('aImg').onclick=()=>$('file').click();
+$('file').onchange=e=>{ const l=[...e.target.files]; e.target.value=''; pickFiles(l); };
+$('aMic').onclick=toggleMic; $('aCam').onclick=()=>toggleLive('cam'); $('aScr').onclick=()=>toggleLive('scr');
+addEventListener('paste',e=>{ if($('sCall').hidden) return; const l=[...(e.clipboardData&&e.clipboardData.files||[])].filter(f=>f.type.startsWith('image/')); if(l.length) pickFiles(l); });
+function goHelp(){ let c=store.get('code'); if(!validCode(c||'')){ c=newCode(); store.set('code',c); } store.set('mode','helper'); start('helper',c); }
+$('bHelp').onclick=goHelp;
+$('bGet').onclick=()=>showJoin(store.get('join')||'');
+$('bNew').onclick=async()=>{ if(!confirm('Yeni link oluşturulsun mu? Eski link ve kod artık çalışmaz.')) return; await stop(); store.set('code',newCode()); goHelp(); toast('Yeni link hazır'); };
+$('bInvLeave').onclick=async()=>{ await stop(); store.set('mode',null); screen('sHome'); };
+$('bLeave').onclick=async()=>{ const was=role; await stop(); store.set('mode',null); if(was==='friend'){ showJoin(store.get('join')||''); toast('Görüşme bitti'); } else { screen('sHome'); toast('Görüşme bitti'); } };
+const copy=async()=>{ try{ await navigator.clipboard.writeText(link()); toast('Link kopyalandı'); }catch{ prompt('Linki kopyala:',link()); } };
+$('bCopy').onclick=copy;
+$('bShare').onclick=async()=>{ if(!navigator.share) return copy(); try{ await navigator.share({title:'YILDIZ Yardım',text:'Bu linke bas, sorunu bana göster:',url:link()}); }catch(e){ if(e.name!=='AbortError') copy(); } };
+function showJoin(c, fixed){ $('iCode').value=c?showCode(c):''; $('lCode').hidden=!!fixed; $('iName').value=store.get('name')||''; $('jErr').hidden=true; screen('sJoin'); }
+$('iCode').oninput=e=>{ const c=cleanCode(e.target.value).slice(0,8); e.target.value=c.length>4?showCode(c):c; };
+$('jBack').onclick=()=>{ history.replaceState(null,'',location.pathname); screen('sHome'); };
+$('fJoin').onsubmit=e=>{
+  e.preventDefault(); const c=cleanCode($('iCode').value);
+  if(!validCode(c)){ $('jErr').textContent='Kod 8 harf ve rakamdan oluşur. Tekrar bak ve yaz.'; $('jErr').hidden=false; $('lCode').hidden=false; return; }
+  document.activeElement.blur(); store.set('name',$('iName').value.trim()||null); store.set('join',c); store.set('mode','friend'); start('friend',c);
+};
+
+/* ---------- Yaşam döngüsü: arkadaş ekran görüntüsü almak için çıkıp döner ---------- */
+let wl=null; async function wake(){ try{ if(navigator.wakeLock && role && !document.hidden) wl=await navigator.wakeLock.request('screen'); }catch{} }
+document.addEventListener('visibilitychange',()=>{
+  if(!role) return;
+  if(document.hidden){ send({t:'away'}); return; }
+  wake(); if(net){ net.up ? hello() : net.kick(); setTimeout(()=>net&&!net.up&&net.kick(),1500); }
+  if($('aud').srcObject) playAudio(); if(vid.srcObject) vid.play().catch(()=>{});
+});
+addEventListener('online',()=>net&&net.kick());
+addEventListener('hashchange',boot);
+async function boot(){
+  const h=cleanCode(location.hash.slice(1));
+  if(validCode(h)){
+    if(role==='friend' && code===h) return;
+    if(role) await stop();
+    if(h===store.get('code')) return goHelp(); // kendi linkini açtı
+    if(store.get('mode')==='friend' && store.get('join')===h) return start('friend',h); // sayfa yenilendi
+    store.set('join',h); return showJoin(h,true);
+  }
+  if(role) return;
+  if(store.get('mode')==='helper') return goHelp();
+  if(store.get('mode')==='friend' && validCode(store.get('join')||'')) return start('friend',store.get('join'));
+  screen('sHome');
+}
+boot();
+</script>
+</body>
+</html>
