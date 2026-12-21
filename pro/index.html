@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ziel – Fuhrpark Pro</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#16181d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Ziel Chef">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="../ziel/icon-180.png">
+<link rel="icon" href="../ziel/icon-192.png">
+<link rel="stylesheet" href="app.css?v=20261221">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="app"></div><div id="modal-root"></div><div id="toast" role="status"></div>
+<script src="lib.js?v=20261221"></script>
+<script>
+// Chef-App für Kundenfirmen: Bolt verbinden, Fahrer, PINs, Live-Ansicht
+const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey: 'zielpro-chef' } });
+const S = { firm: null, drivers: [], pins: new Set(), bolt: null, tab: 'live', timer: null };
+const BRAND = 'ZIEL <span>PRO</span>';
+const driverUrl = () => new URL('fahrer/?f=' + S.firm.code, location.href.split(/[?#]/)[0]).href;
+const inviteToken = () => new URLSearchParams(location.search).get('einladung') || '';
+const clearInvite = () => history.replaceState(null, '', location.pathname);
+const byName = (a, b) => a.name.localeCompare(b.name, 'tr');
+
+async function boltFn(action, body = {}) {
+  const { data, error } = await sb.functions.invoke('bolt-ziel', { body: { action, ...body } });
+  if (error) throw error;
+  if (data?.error) throw new Error(data.message || data.error);
+  return data;
+}
+async function account(body) {
+  const { data, error } = await sb.functions.invoke('firma-konto', { body });
+  if (error) throw error;
+  return data;
+}
+async function load() {
+  const [d, p, b] = await Promise.all([sb.from('drivers').select('id,name,phone,active,bolt_driver_uuid'), rpc(sb, 'drivers_with_pin'), rpc(sb, 'bolt_status')]);
+  if (d.error) throw d.error;
+  S.drivers = d.data.sort(byName); S.pins = new Set(p || []); S.bolt = b;
+}
+
+async function boot() {
+  closeModal(); clearTimeout(S.timer);
+  if (inviteToken()) return inviteView();
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return loginView();
+  try {
+    S.firm = await rpc(sb, 'firm_me');
+    if (!S.firm) return stopView('Dieses Konto gehört zu keiner Firma.', session.user.email);
+    if (!S.firm.active) return stopView('Der Zugang deiner Firma ist pausiert.', 'Bitte melde dich bei deinem Anbieter.');
+    await load();
+  } catch (e) { return stopView('Laden fehlgeschlagen', errMsg(e), true); }
+  if (!S.bolt?.configured || !S.drivers.length) S.tab = S.bolt?.configured ? 'fahrer' : 'bolt';
+  shell();
+}
+function stopView(t, sub, retry) {
+  $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>${esc(t)}<br>${esc(sub || '')}</p><div class="box row" style="justify-content:center">${retry ? '<button class="btn pri" id="re">Nochmal versuchen</button>' : ''}<button class="btn" id="lo">Abmelden</button></div></div>`;
+  $('#lo').onclick = logout; if (retry) $('#re').onclick = boot;
+}
+async function logout() { await sb.auth.signOut(); S.tab = 'live'; boot(); }
+function loginView(email = '') {
+  $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>Fahrtziele für deine Fahrer</p>
+    <form id="lf"><label class="f">E-Mail<input type="email" name="email" value="${esc(email)}" autocomplete="username" required></label>
+    <label class="f">Passwort<input type="password" name="pw" autocomplete="current-password" required></label>
+    <button class="btn pri block" type="submit">Anmelden</button><div class="err" style="color:#ff9d95"></div>
+    <p class="s" style="margin-top:18px">Passwort vergessen? Dein Anbieter schickt dir einen neuen Einladungslink.</p></form></div>`;
+  onSubmit($('#lf'), 'Melde an…', async f => {
+    const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.pw.value });
+    if (error) throw error;
+    boot();
+  });
+}
+async function inviteView() {
+  const token = inviteToken();
+  $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>Prüfe Einladung…</p></div>`;
+  let info; try { info = await account({ action: 'info', token }); } catch { info = { error: 'server' }; }
+  if (info.error) {
+    $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>${info.error === 'invite' ? 'Dieser Einladungslink ist abgelaufen oder wurde schon benutzt.' : 'Keine Verbindung zum Server.'}</p><button class="btn pri" id="go">${info.error === 'invite' ? 'Zur Anmeldung' : 'Nochmal versuchen'}</button></div>`;
+    $('#go').onclick = () => { if (info.error === 'invite') clearInvite(); boot(); };
+    return;
+  }
+  $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>Zugang für <b style="color:#fff">${esc(info.name)}</b></p>
+    <form id="cf"><label class="f">Deine E-Mail<input type="email" name="email" autocomplete="username" required></label>
+    <label class="f">Passwort wählen (mind. 8 Zeichen)<input type="password" name="pw" autocomplete="new-password" minlength="8" required></label>
+    <button class="btn pri block" type="submit">Zugang anlegen</button><div class="err" style="color:#ff9d95"></div></form></div>`;
+  onSubmit($('#cf'), 'Lege an…', async f => {
+    const email = f.email.value.trim(), password = f.pw.value;
+    const r = await account({ action: 'create', token, email, password });
+    if (r.error) throw new Error({ invite: 'Der Einladungslink ist abgelaufen oder wurde schon benutzt', email: 'Bitte eine gültige E-Mail eingeben', password: 'Das Passwort braucht mindestens 8 Zeichen', email_taken: 'Diese E-Mail wird schon für ein anderes Konto verwendet' }[r.error] || r.message || 'Das hat nicht geklappt. Bitte nochmal versuchen');
+    clearInvite();
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    error ? loginView(email) : boot();
+  });
+}
+
+// ---------- Rahmen ----------
+const TABS = { live: ['Live', viewLive], fahrer: ['Fahrer', viewDrivers], bolt: ['Bolt', viewBolt], firma: ['Firma', viewFirm] };
+function shell() {
+  $('#app').innerHTML = `<header class="top"><div class="brand">${BRAND}</div><div class="who">${esc(S.firm.name)}</div></header><main id="main"></main>
+    <nav class="bottom">${Object.entries(TABS).map(([k, [l]]) => `<button data-t="${k}">${l}</button>`).join('')}</nav>`;
+  $('nav.bottom').onclick = e => { const b = e.target.closest('[data-t]'); if (b) go(b.dataset.t); };
+  go(S.tab);
+}
+function go(t) { S.tab = t; clearTimeout(S.timer); $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); TABS[t][1]($('#main')); window.scrollTo(0, 0); }
+
+// ---------- Live ----------
+const ready = () => S.drivers.filter(d => d.active && d.bolt_driver_uuid && S.pins.has(d.id));
+function viewLive(m) {
+  const steps = [['Bolt verbinden', S.bolt?.configured, 'bolt'], ['Fahrer aus Bolt übernehmen', S.drivers.some(d => d.bolt_driver_uuid), 'fahrer'], ['Fahrern eine PIN geben und den Link schicken', ready().length > 0, 'fahrer']];
+  const open = steps.some(s => !s[1]);
+  m.innerHTML = (open ? `<div class="card"><h3>Noch einzurichten</h3><ol class="steps">${steps.map(([l, ok, t], i) => `<li class="${ok ? 'done' : ''}"><span class="n">${ok ? '✓' : i + 1}</span><span>${ok ? l : `<a href="#" data-go="${t}" style="color:inherit;font-weight:650">${l}</a>`}</span></li>`).join('')}</ol></div>` : '')
+    + (S.bolt?.configured ? '<div id="live"><div class="card s">Lade…</div></div>' : '');
+  $$('[data-go]', m).forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.go); });
+  if (S.bolt?.configured) tick();
+}
+const LBL = { waiting: 'wartet', on_ride: 'im Auftrag', on_break: 'Pause' };
+async function tick() {
+  const box = $('#live'); if (!box) return;
+  if (document.visibilityState === 'visible') try {
+    const r = await rpc(sb, 'bolt_live'); if (!box.isConnected) return;
+    const names = Object.fromEntries(S.drivers.filter(d => d.bolt_driver_uuid).map(d => [d.bolt_driver_uuid, d.name]));
+    const list = r.drivers.map(x => ({ ...x, name: names[x.uuid] || x.name })).sort((a, b) => !!b.order - !!a.order || byName(a, b));
+    const old = r.at && Date.now() - new Date(r.at) > 60000;
+    box.innerHTML = `<div class="card"><div class="row between"><h3 style="margin:0">Bolt live</h3><span class="s ${old ? 'warn' : ''}">${r.at ? (old ? 'Stand ' : '') + new Date(r.at).toLocaleTimeString('de-AT') : ''}</span></div>
+      <div class="s" style="margin:2px 0 8px">${list.length} online, ${list.filter(x => x.order).length} im Auftrag</div>
+      ${list.map(x => { const st = x.order?.stops || [], to = st.filter(s => s.type === 'dropoff').pop(), fr = st.find(s => s.type === 'pickup'), p = x.order?.price?.amount;
+        return `<div class="line"><b>${esc(x.name)}</b> <span class="s">${x.order ? 'im Auftrag' : esc(LBL[x.state] || x.state || '')}</span>${x.order ? `<div>→ ${esc(to?.address || 'Ziel noch unbekannt')}${p != null ? ` <b class="ok">${Number(p).toLocaleString('de-AT', { style: 'currency', currency: 'EUR' })}</b>` : ''}</div>${fr?.address ? `<div class="s">von ${esc(fr.address)}</div>` : ''}` : ''}</div>`; }).join('') || `<div class="s">${r.at ? 'Gerade ist niemand online.' : 'Erste Daten kommen in wenigen Sekunden.'}</div>`}</div>`;
+  } catch (e) { if (box.isConnected) box.innerHTML = `<div class="card bad">${esc(errMsg(e))}</div>`; }
+  if (box.isConnected) S.timer = setTimeout(tick, 5000);
+}
+
+// ---------- Fahrer ----------
+function viewDrivers(m) {
+  const act = S.drivers.filter(d => d.active), off = S.drivers.filter(d => !d.active);
+  const item = d => `<button class="item" data-d="${d.id}"><div class="row between" style="flex-wrap:nowrap"><b>${esc(d.name)}</b><span class="badge ${!d.active ? 'off' : d.bolt_driver_uuid && S.pins.has(d.id) ? '' : 'wait'}">${!d.active ? 'inaktiv' : !d.bolt_driver_uuid ? 'Bolt fehlt' : S.pins.has(d.id) ? 'bereit' : 'PIN fehlt'}</span></div></button>`;
+  m.innerHTML = `<h2>Fahrer</h2><div class="row" style="margin-bottom:14px">${S.bolt?.configured ? '<button class="btn pri" id="imp">Aus Bolt übernehmen</button>' : ''}<button class="btn" id="add">Fahrer anlegen</button></div>
+    ${act.map(item).join('') || `<div class="card s">${S.bolt?.configured ? 'Noch keine Fahrer. Übernimm sie mit einem Tipp aus Bolt.' : 'Noch keine Fahrer. Verbinde zuerst Bolt, dann kannst du sie von dort übernehmen.'}</div>`}
+    ${off.length ? `<h3 style="margin-top:18px">Inaktiv</h3>${off.map(item).join('')}` : ''}`;
+  if ($('#imp')) $('#imp').onclick = importForm; $('#add').onclick = () => driverForm({ active: true });
+  $$('[data-d]', m).forEach(b => b.onclick = () => driverForm(S.drivers.find(d => d.id === b.dataset.d)));
+}
+const reload = async () => { await load(); go('fahrer'); };
+async function importForm() {
+  const body = openModal('Aus Bolt übernehmen', '<div class="s">Lade Fahrer von Bolt…</div>');
+  let list; try { list = (await boltFn('admin_drivers')).drivers; } catch (e) { if (body.isConnected) body.innerHTML = `<div class="bad">${esc(errMsg(e))}</div>`; return; }
+  if (!body.isConnected) return;
+  const have = new Set(S.drivers.map(d => d.bolt_driver_uuid)), neu = list.filter(x => !have.has(x.uuid) && x.name).sort(byName);
+  if (!neu.length) { body.innerHTML = '<div class="s">Alle Bolt-Fahrer sind schon übernommen.</div>'; return; }
+  body.innerHTML = `<form id="imf"><label class="chk" style="border-top:0"><input type="checkbox" id="all" checked> <b>Alle ${neu.length} auswählen</b></label>${neu.map(x => `<label class="chk"><input type="checkbox" name="u" value="${esc(x.uuid)}" checked> ${esc(x.name)}</label>`).join('')}
+    <button class="btn pri block" type="submit" style="margin-top:14px">Übernehmen</button><div class="err"></div></form>`;
+  $('#all').onchange = e => $$('[name=u]', body).forEach(c => c.checked = e.target.checked);
+  onSubmit($('#imf'), 'Übernehme…', async () => {
+    const sel = new Set($$('[name=u]:checked', body).map(c => c.value)); if (!sel.size) throw new Error('Bitte mindestens einen Fahrer auswählen');
+    const { error } = await sb.from('drivers').insert(neu.filter(x => sel.has(x.uuid)).map(x => ({ name: x.name, phone: x.phone || null, bolt_driver_uuid: x.uuid }))); if (error) throw error;
+    closeModal(); await reload(); toast(sel.size + ' Fahrer übernommen');
+  });
+}
+const randomPin = () => String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
+const driverMsg = pin => `Hallo! Hier ist deine Ziel-App von ${S.firm.name}:\n${driverUrl()}\n\nDeine PIN: ${pin}\n\nLink öffnen, dann:\niPhone (Safari): Teilen → „Zum Home-Bildschirm“\nAndroid (Chrome): ⋮ → „Zum Startbildschirm hinzufügen“`;
+function driverForm(d) {
+  const body = openModal(d.id ? d.name : 'Neuer Fahrer', `<form id="df" class="card"><label class="f">Name<input name="name" value="${esc(d.name)}" required></label><label class="f">Telefon<input name="phone" type="tel" value="${esc(d.phone)}"></label>
+      ${S.bolt?.configured ? '<label class="f">Bolt-Konto<select name="bolt" disabled><option>Lade…</option></select></label>' : ''}
+      ${d.id ? `<label class="chk" style="border-top:0"><input type="checkbox" name="active" ${d.active ? 'checked' : ''}> Aktiv</label>` : ''}
+      <button class="btn pri block" type="submit">Speichern</button><div class="err"></div></form>
+    ${d.id && d.active ? `<div class="card" id="pinbox"><h3>PIN</h3><p class="s" style="margin:0 0 10px">${S.pins.has(d.id) ? 'Eine PIN ist gesetzt. Eine neue PIN meldet den Fahrer auf allen Handys ab.' : 'Ohne PIN kann sich der Fahrer nicht anmelden.'}</p>
+      <form id="pf"><label class="f">PIN (4 bis 6 Ziffern)<input name="pin" inputmode="numeric" maxlength="6" autocomplete="off" value="${S.pins.has(d.id) ? '' : randomPin()}"></label><div class="row"><button class="btn pri" type="submit">PIN speichern</button><button class="btn" type="button" id="rnd">Neue Zufalls-PIN</button></div><div class="err"></div></form></div>` : ''}`);
+  const f = $('#df');
+  if (f.bolt) boltFn('admin_drivers').then(r => {
+    if (!f.isConnected) return;
+    const used = new Set(S.drivers.filter(x => x.id !== d.id).map(x => x.bolt_driver_uuid));
+    f.bolt.innerHTML = '<option value="">nicht verknüpft</option>' + r.drivers.filter(x => !used.has(x.uuid)).sort(byName).map(x => `<option value="${esc(x.uuid)}" ${x.uuid === d.bolt_driver_uuid ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+    f.bolt.disabled = false;
+  }).catch(() => { if (f.isConnected) f.bolt.innerHTML = '<option>Bolt gerade nicht erreichbar</option>'; });
+  onSubmit(f, 'Speichere…', async () => {
+    const row = { name: f.name.value.trim(), phone: f.phone.value.trim() || null, ...(f.bolt && !f.bolt.disabled ? { bolt_driver_uuid: f.bolt.value || null } : {}), ...(d.id ? { active: f.active.checked } : {}) };
+    const r = d.id ? await sb.from('drivers').update(row).eq('id', d.id) : await sb.from('drivers').insert(row).select('id').single();
+    if (r.error) throw r.error;
+    closeModal(); await reload(); toast('Gespeichert');
+    if (!d.id) driverForm(S.drivers.find(x => x.id === r.data.id));
+  });
+  const pf = $('#pf'); if (!pf) return;
+  $('#rnd').onclick = () => { pf.pin.value = randomPin(); };
+  onSubmit(pf, 'Speichere…', async () => {
+    const pin = pf.pin.value.trim(); if (!/^\d{4,6}$/.test(pin)) throw new Error('pin_format');
+    await rpc(sb, 'set_driver_pin', { p_driver: d.id, p_pin: pin }); await reload();
+    $('#pinbox').innerHTML = `<h3 class="ok">PIN gespeichert: ${esc(pin)}</h3><p class="s" style="margin:0 0 10px">Schick sie dem Fahrer jetzt. Später wird sie nicht mehr angezeigt.</p><div class="row"><a class="btn pri" target="_blank" rel="noopener" href="${esc(waLink(driverMsg(pin), d.phone))}">Per WhatsApp schicken</a><button class="btn" id="cpm">Nachricht kopieren</button></div>`;
+    $('#cpm').onclick = () => copy(driverMsg(pin));
+  });
+}
+
+// ---------- Bolt ----------
+function viewBolt(m) {
+  const b = S.bolt;
+  m.innerHTML = `<h2>Bolt-Zugang</h2><div class="card">${b?.configured ? `<p style="margin:0 0 12px"><b class="ok">✓ Verbunden</b> mit ${esc(b.company_name)}</p>` : `<ol class="s" style="margin:0 0 14px;padding-left:20px"><li>Am Computer <b>fleets.bolt.eu</b> öffnen und anmelden</li><li>Einstellungen → API öffnen</li><li>Zugang erstellen, Client-ID und Secret hier eintragen</li></ol>`}
+    <form id="bf" autocomplete="off"><label class="f">Client-ID<input name="cid" value="${esc(b?.client_id)}" autocapitalize="off" spellcheck="false" required></label>
+    <label class="f">Client-Secret<input name="sec" type="password" autocomplete="new-password" placeholder="${b?.configured ? 'gespeichert, nur zum Ändern ausfüllen' : ''}" required></label>
+    <button class="btn pri block" type="submit">Speichern und testen</button><div class="err"></div></form></div>
+    <p class="s">Das Secret wird verschlüsselt gespeichert und nie wieder angezeigt.</p>`;
+  onSubmit($('#bf'), 'Prüfe bei Bolt…', async f => {
+    const r = await boltFn('admin_config', { client_id: f.cid.value.trim(), client_secret: f.sec.value.trim() });
+    await load(); toast('Verbunden: ' + (r.company_name || r.company_id)); go(S.drivers.length ? 'bolt' : 'fahrer');
+  });
+}
+
+// ---------- Firma ----------
+async function viewFirm(m) {
+  const { data: { user } } = await sb.auth.getUser();
+  m.innerHTML = `<h2>Firma</h2><form class="card" id="ff"><label class="f">Firmenname<input name="name" value="${esc(S.firm.name)}" maxlength="120" required></label><button class="btn pri" type="submit">Speichern</button><div class="err"></div></form>
+    <div class="card"><h3>Fahrer-App</h3><div class="s">Firmencode</div><div class="codebox">${esc(S.firm.code)}</div><div class="link">${esc(driverUrl())}</div><button class="btn" id="cl">Link kopieren</button></div>
+    <div class="card"><h3>Konto</h3><p class="s" style="margin:0 0 10px">${esc(user?.email)}</p><button class="btn" id="lo">Abmelden</button></div>`;
+  onSubmit($('#ff'), 'Speichere…', async f => { await rpc(sb, 'firm_rename', { p_name: f.name.value }); S.firm.name = f.name.value.trim(); $('.who').textContent = S.firm.name; toast('Gespeichert'); });
+  $('#cl').onclick = () => copy(driverUrl()); $('#lo').onclick = logout;
+}
+boot();
+</script>
+</body>
+</html>

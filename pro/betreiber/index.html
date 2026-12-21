@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Firmenverwaltung</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#16181d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Firmen">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="../../ziel/icon-180.png">
+<link rel="icon" href="../../ziel/icon-192.png">
+<link rel="stylesheet" href="../app.css?v=20261221">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="app"></div><div id="modal-root"></div><div id="toast" role="status"></div>
+<script src="../lib.js?v=20261221"></script>
+<script>
+// Betreiber-Panel: Firmen anlegen, öffnen, sperren, einladen. Anmeldung mit dem normalen Fuhrpark-Konto.
+const sb = window.supabase.createClient(SB_URL, SB_KEY);
+let FIRMS = [];
+const BRAND = 'FIRMEN <span>PRO</span>';
+const chefUrl = t => new URL('../' + (t ? '?einladung=' + t : ''), location.href.split(/[?#]/)[0]).href;
+
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return loginView();
+  try { FIRMS = await rpc(sb, 'platform_firms'); } catch (e) {
+    $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>${esc(errMsg(e))}<br>${esc(session.user.email)}</p><button class="btn" id="lo">Abmelden</button></div>`;
+    $('#lo').onclick = async () => { await sb.auth.signOut(); boot(); }; return;
+  }
+  draw();
+}
+function loginView() {
+  $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>Anmeldung mit deinem Fuhrpark-Konto</p><form id="lf"><label class="f">E-Mail<input type="email" name="email" autocomplete="username" required></label><label class="f">Passwort<input type="password" name="pw" autocomplete="current-password" required></label><button class="btn pri block" type="submit">Anmelden</button><div class="err" style="color:#ff9d95"></div></form></div>`;
+  onSubmit($('#lf'), 'Melde an…', async f => { const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.pw.value }); if (error) throw error; boot(); });
+}
+const state = f => !f.active ? ['gesperrt', 'off'] : f.is_main ? ['eigene Firma', ''] : !f.chefs.length ? ['Einladung offen', 'wait'] : !f.bolt ? ['Bolt fehlt', 'wait'] : ['aktiv', ''];
+function draw() {
+  const k = FIRMS.filter(f => !f.is_main);
+  $('#app').innerHTML = `<header class="top"><div class="brand">${BRAND}</div><button class="btn sm pri" id="new">+ Firma</button></header><main>
+    <p class="s" style="margin:0 0 12px">${k.length} Kundenfirmen, ${k.filter(f => f.active).length} offen</p>
+    ${FIRMS.map(f => { const [l, c] = state(f); return `<button class="item" data-f="${f.id}"><div class="row between" style="flex-wrap:nowrap"><b>${esc(f.name)}</b><span class="badge ${c}">${l}</span></div><div class="s">${f.drivers} Fahrer, ${f.pins} mit PIN${f.last_seen ? ', zuletzt benutzt ' + fmtDT(f.last_seen) : ''}</div></button>`; }).join('')}
+    ${k.length ? '' : '<div class="card s">Noch keine Kundenfirma. Mit „+ Firma“ legst du die erste an und bekommst einen Einladungslink für den Chef.</div>'}</main>`;
+  $('#new').onclick = createForm;
+  $$('[data-f]').forEach(b => b.onclick = () => firmForm(FIRMS.find(f => f.id === b.dataset.f)));
+}
+const refresh = async () => { FIRMS = await rpc(sb, 'platform_firms'); draw(); };
+function inviteHtml(name, token) {
+  const url = chefUrl(token), msg = `Hallo! Hier ist der Zugang zur Ziel-App für ${name}:\n${url}\n\nLink öffnen, E-Mail und Passwort wählen. Er gilt 14 Tage und nur einmal.`;
+  setTimeout(() => { const c = $('#ci'); if (c) c.onclick = () => copy(msg); });
+  return `<h3 class="ok">Einladungslink für den Chef</h3><div class="link">${esc(url)}</div><p class="s">Gilt 14 Tage und nur einmal. Er wird hier nicht noch einmal angezeigt.</p><div class="row"><a class="btn pri" target="_blank" rel="noopener" href="${esc(waLink(msg))}">Per WhatsApp schicken</a><button class="btn" type="button" id="ci">Nachricht kopieren</button></div>`;
+}
+function createForm() {
+  const body = openModal('Neue Firma', '<form id="nf"><label class="f">Firmenname<input name="name" maxlength="120" required></label><label class="f">Notiz (nur für dich)<textarea name="note" rows="2" placeholder="z. B. Preis, Ansprechpartner"></textarea></label><button class="btn pri block" type="submit">Anlegen</button><div class="err"></div></form>');
+  onSubmit($('#nf'), 'Lege an…', async f => { const name = f.name.value.trim(), r = await rpc(sb, 'platform_firm_create', { p_name: name, p_note: f.note.value }); await refresh(); body.innerHTML = `<div class="card">${inviteHtml(name, r.invite)}</div>`; });
+}
+function firmForm(f) {
+  const body = openModal(f.name, `<div class="card"><div class="row between"><div><div class="s">Firmencode</div><div class="codebox">${esc(f.code)}</div></div><span class="badge ${state(f)[1]}">${state(f)[0]}</span></div>
+      <div class="line" style="margin-top:10px"><span class="s">Chef:</span> ${f.chefs.map(esc).join(', ') || 'noch nicht angemeldet'}</div><div class="line"><span class="s">Bolt:</span> ${f.bolt ? esc(f.bolt_name || 'verbunden') : 'nicht verbunden'}</div>
+      <div class="line"><span class="s">Fahrer:</span> ${f.drivers}, davon ${f.pins} mit PIN</div><div class="line"><span class="s">Angelegt:</span> ${fmtDT(f.created_at)}</div></div>
+    <form id="ef" class="card"><label class="f">Firmenname<input name="name" value="${esc(f.name)}" maxlength="120" required></label><label class="f">Notiz (nur für dich)<textarea name="note" rows="2">${esc(f.note)}</textarea></label><button class="btn pri" type="submit">Speichern</button><div class="err"></div></form>
+    ${f.is_main ? '' : `<div class="card" id="ib"><h3>Einladung</h3><p class="s" style="margin:0 0 10px">${f.chefs.length ? 'Ein neuer Link hilft, wenn der Chef sein Passwort vergessen hat. Er meldet sich damit mit derselben E-Mail an.' : f.invite_until ? 'Offener Link gültig bis ' + fmtDT(f.invite_until) + '. Ein neuer Link macht den alten ungültig.' : 'Kein gültiger Link vorhanden.'}</p><button class="btn" id="inv">Neuen Link erstellen</button></div>
+      <button class="btn block ${f.active ? 'red' : 'pri'}" id="tg">${f.active ? 'Firma sperren' : 'Firma wieder öffnen'}</button>`}`);
+  const save = active => rpc(sb, 'platform_firm_update', { p_firm: f.id, p_name: $('#ef').name.value, p_note: $('#ef').note.value, p_active: active });
+  onSubmit($('#ef'), 'Speichere…', async () => { await save(f.active); closeModal(); await refresh(); toast('Gespeichert'); });
+  if (f.is_main) return;
+  $('#inv').onclick = async e => { e.target.disabled = true; try { const t = await rpc(sb, 'platform_firm_invite', { p_firm: f.id }); $('#ib').innerHTML = inviteHtml(f.name, t); refresh(); } catch (er) { toast(errMsg(er)); e.target.disabled = false; } };
+  $('#tg').onclick = async () => { if (f.active && !confirm(`${f.name} sperren? Chef und Fahrer haben dann sofort keinen Zugriff mehr. Die Daten bleiben gespeichert.`)) return; try { await save(!f.active); closeModal(); await refresh(); toast(f.active ? 'Gesperrt' : 'Wieder offen'); } catch (e) { toast(errMsg(e)); } };
+}
+boot();
+</script>
+</body>
+</html>

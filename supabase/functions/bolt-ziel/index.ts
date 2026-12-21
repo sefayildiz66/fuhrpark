@@ -34,14 +34,18 @@ type Cfg = {
   api_version?: string | null; v1_states?: Record<string, any> | null; v1_until?: number | null;
   names_cache?: any[] | null; names_at?: string | null;
   refresh_key?: string | null; live?: any; live_at?: string | null;
+  firm_id?: string;
 };
-async function getCfg(): Promise<Cfg> {
-  const { data, error } = await admin.rpc("bolt_cfg_get");
+// Jede Firma hat ihre eigene Zeile in bolt_config; ohne firm = Hauptfirma
+async function getCfg(firm?: string): Promise<Cfg> {
+  const { data, error } = await admin.rpc("bolt_cfg_get", { p_firm: firm ?? null });
   if (error) throw error;
+  if (!data) throw new BoltError("not_configured", "Firma nicht gefunden");
   return data as Cfg;
 }
-async function setCfg(p: Record<string, unknown>) {
-  const { error } = await admin.rpc("bolt_cfg_set", { p });
+async function setCfg(cfg: Cfg, p: Record<string, unknown>) {
+  if (!cfg.firm_id) throw new Error("firm_id fehlt");
+  const { error } = await admin.rpc("bolt_cfg_set", { p, p_firm: cfg.firm_id });
   if (error) throw error;
 }
 
@@ -62,7 +66,7 @@ async function token(cfg: Cfg, force = false) {
   if (!cfg.client_id || !cfg.client_secret) throw new BoltError("not_configured", "Bolt-Zugang ist noch nicht eingerichtet");
   if (!force && cfg.access_token && cfg.token_expires_at && new Date(cfg.token_expires_at).getTime() > Date.now()) return cfg.access_token;
   const t = await fetchToken(cfg.client_id, cfg.client_secret);
-  await setCfg({ access_token: t.token, token_expires_at: t.expires });
+  await setCfg(cfg, { access_token: t.token, token_expires_at: t.expires });
   cfg.access_token = t.token; cfg.token_expires_at = t.expires;
   return t.token;
 }
@@ -173,7 +177,7 @@ async function onlineV1(cfg: Cfg) {
     } : null,
   }));
   const at = new Date().toISOString();
-  await setCfg({ v1_states: states, v1_until: now, online_cache: list, online_cached_at: at });
+  await setCfg(cfg, { v1_states: states, v1_until: now, online_cache: list, online_cached_at: at });
   return { list, at };
 }
 
@@ -190,7 +194,7 @@ async function onlineDrivers(cfg: Cfg) {
     const d = await bolt(cfg, "getOnlineDrivers", { company_id: cfg.company_id });
     const list = pickList(d, "drivers", "online_drivers", "rows");
     const at = new Date().toISOString();
-    await setCfg({ online_cache: list, online_cached_at: at });
+    await setCfg(cfg, { online_cache: list, online_cached_at: at });
     return { list, at };
   } catch (e) {
     // Bei Ratenlimit kurz alte Daten weiterverwenden
@@ -252,7 +256,7 @@ async function boltDriverList(cfg: Cfg, maxAgeMs = NAMES_TTL_MS) {
     phone: x.phone ?? null, email: x.email ?? null, status: x.status ?? x.state ?? null,
   })).filter((x: any) => x.uuid);
   const at = new Date().toISOString();
-  await setCfg({ names_cache: list, names_at: at });
+  await setCfg(cfg, { names_cache: list, names_at: at });
   cfg.names_cache = list; cfg.names_at = at;
   return list;
 }
@@ -271,12 +275,14 @@ async function namesFromOrders(cfg: Cfg, days: number) {
 }
 
 // ---------- Admin-Prüfung ----------
-async function requireAdmin(req: Request) {
+// Angemeldeter Chef einer aktiven Firma -> Firmen-ID
+async function requireFirm(req: Request): Promise<string> {
   const auth = req.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) throw new BoltError("not_admin");
   const user = createClient(SB_URL, ANON_KEY, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
-  const { data, error } = await user.rpc("is_admin");
-  if (error || data !== true) throw new BoltError("not_admin");
+  const { data, error } = await user.rpc("my_firm");
+  if (error || typeof data !== "string" || !data) throw new BoltError("not_admin");
+  return data;
 }
 
 // ---------- Aktionen ----------
@@ -284,7 +290,7 @@ async function handle(req: Request, a: string, p: any) {
   switch (a) {
     // ===== Fahrer-App =====
     case "login": {
-      const { data, error } = await admin.rpc("ziel_login", { p_pin: String(p.pin ?? "") });
+      const { data, error } = await admin.rpc("ziel_login", { p_pin: String(p.pin ?? ""), p_code: p.code ? String(p.code) : null });
       if (error) throw error;
       return data;
     }
@@ -312,14 +318,14 @@ async function handle(req: Request, a: string, p: any) {
     // ===== Fuhrpark-App (nur Chef) =====
     // Von der Datenbank angestoßen (bolt_kick): Live-Stand für alle Apps neu holen
     case "refresh": {
-      const cfg = await getCfg();
+      const cfg = await getCfg(p.firm ? String(p.firm) : undefined);
       if (!cfg.refresh_key || p.key !== cfg.refresh_key) return { error: "forbidden" };
       if (!cfg.client_id || !cfg.company_id) return { error: "not_configured" };
       cfg.online_cached_at = null;
       const { list } = await onlineDrivers(cfg) as any;
       const names: Record<string, string> = {};
       try { for (const b of await boltDriverList(cfg)) names[b.uuid] = b.name; } catch (e) { console.error("names", (e as Error).message); }
-      const { data: loc } = await admin.from("drivers").select("name,bolt_driver_uuid").not("bolt_driver_uuid", "is", null);
+      const { data: loc } = await admin.from("drivers").select("name,bolt_driver_uuid").eq("firm_id", cfg.firm_id!).not("bolt_driver_uuid", "is", null);
       for (const l of loc || []) names[l.bolt_driver_uuid] = l.name;
       const live = list.map((x: any) => {
         const uuid = x.uuid ?? x.driver_uuid;
@@ -328,16 +334,16 @@ async function handle(req: Request, a: string, p: any) {
           state: x.current_state?.code ?? null, since: x.current_state?.changed_at ?? null, order: shapeOrder(x.current_order),
         };
       });
-      await setCfg({ live, live_at: new Date().toISOString() });
+      await setCfg(cfg, { live, live_at: new Date().toISOString() });
       return { ok: true, n: live.length };
     }
 
     case "admin_config": {
-      await requireAdmin(req);
+      const firm = await requireFirm(req);
       const cid = String(p.client_id ?? "").trim(), secret = String(p.client_secret ?? "").trim();
       if (!cid || !secret) throw new BoltError("missing", "Client-ID und Secret ausfüllen");
       const t = await fetchToken(cid, secret);
-      const cfg: Cfg = { client_id: cid, client_secret: secret, company_id: null, company_name: null, access_token: t.token, token_expires_at: t.expires, online_cache: null, online_cached_at: null };
+      const cfg: Cfg = { client_id: cid, client_secret: secret, company_id: null, company_name: null, access_token: t.token, token_expires_at: t.expires, online_cache: null, online_cached_at: null, firm_id: firm };
       let d: any;
       try {
         d = await bolt(cfg, "getCompanies");
@@ -358,7 +364,7 @@ async function handle(req: Request, a: string, p: any) {
         try { await onlineV1(cfg); } catch (e2) {
           throw new BoltError("v1_no_live", "Dein Bolt-Schlüssel funktioniert nur für die alte Schnittstelle und hat keinen Zugriff auf die Live-Fahrerdaten. Bitte Bolt bitten, die Fleet API 2.0 (getOnlineDrivers) freizuschalten. (" + (e2 as Error).message + ")");
         }
-        await setCfg({
+        await setCfg(cfg, {
           client_id: cid, client_secret: secret, access_token: cfg.access_token, token_expires_at: cfg.token_expires_at,
           company_id: cid1, company_name: name || `Firma ${cid1}`, api_version: "v1", online_cache: null, online_cached_at: null, v1_states: null, v1_until: null, names_cache: null, names_at: null,
         });
@@ -368,24 +374,22 @@ async function handle(req: Request, a: string, p: any) {
       const want = p.company_id ? comps.find((c: any) => String(c.company_id) === String(p.company_id)) : null;
       const c = want || comps.find((c: any) => c.status_code === "active") || comps[0];
       if (!c) throw new BoltError("no_company", "Dieser Zugang hat keine Firma bei Bolt");
-      await setCfg({
+      await setCfg(cfg, {
         client_id: cid, client_secret: secret, access_token: t.token, token_expires_at: t.expires,
         company_id: c.company_id, company_name: c.legal_name || `Firma ${c.company_id}`, api_version: "v2", online_cache: null, online_cached_at: null, names_cache: null, names_at: null,
       });
       return { ok: true, company_id: c.company_id, company_name: c.legal_name, api_version: "v2", companies: comps.map((x: any) => ({ id: x.company_id, name: x.legal_name, city: x.city_name, status: x.status_code })) };
     }
     case "admin_drivers": {
-      await requireAdmin(req);
-      const cfg = await getCfg();
+      const cfg = await getCfg(await requireFirm(req));
       if (!cfg.company_id) throw new BoltError("not_configured", "Bolt-Zugang ist noch nicht eingerichtet");
       return { drivers: await boltDriverList(cfg) };
     }
     case "admin_match": {
-      await requireAdmin(req);
-      const cfg = await getCfg();
+      const cfg = await getCfg(await requireFirm(req));
       if (!cfg.company_id) throw new BoltError("not_configured", "Bolt-Zugang ist noch nicht eingerichtet");
       const bl = await boltDriverList(cfg, 5 * 60 * 1000);
-      const { data: local, error } = await admin.from("drivers").select("id,name,phone,email,bolt_driver_uuid");
+      const { data: local, error } = await admin.from("drivers").select("id,name,phone,email,bolt_driver_uuid").eq("firm_id", cfg.firm_id!);
       if (error) throw error;
       const taken = new Set(local.filter((d: any) => d.bolt_driver_uuid).map((d: any) => d.bolt_driver_uuid));
       const unique = (arr: any[], key: (x: any) => string) => {
@@ -407,7 +411,7 @@ async function handle(req: Request, a: string, p: any) {
           if (free.length === 1) { hit = free[0]; how = ["Telefon", "E-Mail", "Name"][i]; break; }
         }
         if (!hit) continue;
-        const u = await admin.from("drivers").update({ bolt_driver_uuid: hit.uuid }).eq("id", d.id).is("bolt_driver_uuid", null);
+        const u = await admin.from("drivers").update({ bolt_driver_uuid: hit.uuid }).eq("id", d.id).eq("firm_id", cfg.firm_id!).is("bolt_driver_uuid", null);
         if (u.error) continue;
         taken.add(hit.uuid); linked++;
         results.push({ driver: d.name, bolt: hit.name, how });
@@ -415,13 +419,12 @@ async function handle(req: Request, a: string, p: any) {
       return { linked, results, bolt_total: bl.length };
     }
     case "admin_online": {
-      await requireAdmin(req);
-      const cfg = await getCfg();
+      const cfg = await getCfg(await requireFirm(req));
       if (!cfg.company_id) throw new BoltError("not_configured", "Bolt-Zugang ist noch nicht eingerichtet");
       const { list } = await onlineDrivers(cfg) as any;
       const names: Record<string, string> = {};
       try { for (const b of await boltDriverList(cfg)) names[b.uuid] = b.name; } catch (e) { console.error("names", (e as Error).message); }
-      const { data: loc } = await admin.from("drivers").select("name,bolt_driver_uuid").not("bolt_driver_uuid", "is", null);
+      const { data: loc } = await admin.from("drivers").select("name,bolt_driver_uuid").eq("firm_id", cfg.firm_id!).not("bolt_driver_uuid", "is", null);
       for (const l of loc || []) names[l.bolt_driver_uuid] = l.name;
       return {
         drivers: list.map((x: any) => ({
