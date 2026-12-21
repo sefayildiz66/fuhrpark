@@ -1,6 +1,7 @@
 -- Macht migrations/20261221_firmen.sql rückgängig. ACHTUNG: löscht alle Kundenfirmen samt deren Fahrern.
 -- YILDIZ-Daten, auch nach der Umstellung angelegte, bleiben erhalten.
 begin;
+drop function if exists public.platform_firm_delete(uuid);
 delete from public.drivers where firm_id <> public.main_firm();
 delete from public.admins where firm_id <> public.main_firm();
 delete from public.pin_attempts where firm_id <> public.main_firm();

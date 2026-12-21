@@ -43,7 +43,7 @@ const state = f => !f.active ? ['gesperrt', 'off'] : f.is_main ? ['eigene Firma'
 function draw() {
   const k = FIRMS.filter(f => !f.is_main);
   $('#app').innerHTML = `<header class="top"><div class="brand">${BRAND}</div><button class="btn sm pri" id="new">+ Firma</button></header><main>
-    <p class="s" style="margin:0 0 12px">${k.length} Kundenfirmen, ${k.filter(f => f.active).length} offen</p>
+    <p class="s" style="margin:0 0 12px">${k.length} ${k.length === 1 ? 'Kundenfirma' : 'Kundenfirmen'}, ${k.filter(f => f.active).length} offen</p>
     ${FIRMS.map(f => { const [l, c] = state(f); return `<button class="item" data-f="${f.id}"><div class="row between" style="flex-wrap:nowrap"><b>${esc(f.name)}</b><span class="badge ${c}">${l}</span></div><div class="s">${f.drivers} Fahrer, ${f.pins} mit PIN${f.last_seen ? ', zuletzt benutzt ' + fmtDT(f.last_seen) : ''}</div></button>`; }).join('')}
     ${k.length ? '' : '<div class="card s">Noch keine Kundenfirma. Mit „+ Firma“ legst du die erste an und bekommst einen Einladungslink für den Chef.</div>'}</main>`;
   $('#new').onclick = createForm;
@@ -65,11 +65,16 @@ function firmForm(f) {
       <div class="line"><span class="s">Fahrer:</span> ${f.drivers}, davon ${f.pins} mit PIN</div><div class="line"><span class="s">Angelegt:</span> ${fmtDT(f.created_at)}</div></div>
     <form id="ef" class="card"><label class="f">Firmenname<input name="name" value="${esc(f.name)}" maxlength="120" required></label><label class="f">Notiz (nur für dich)<textarea name="note" rows="2">${esc(f.note)}</textarea></label><button class="btn pri" type="submit">Speichern</button><div class="err"></div></form>
     ${f.is_main ? '' : `<div class="card" id="ib"><h3>Einladung</h3><p class="s" style="margin:0 0 10px">${f.chefs.length ? 'Ein neuer Link hilft, wenn der Chef sein Passwort vergessen hat. Er meldet sich damit mit derselben E-Mail an.' : f.invite_until ? 'Offener Link gültig bis ' + fmtDT(f.invite_until) + '. Ein neuer Link macht den alten ungültig.' : 'Kein gültiger Link vorhanden.'}</p><button class="btn" id="inv">Neuen Link erstellen</button></div>
-      <button class="btn block ${f.active ? 'red' : 'pri'}" id="tg">${f.active ? 'Firma sperren' : 'Firma wieder öffnen'}</button>`}`);
+      <button class="btn block ${f.active ? 'red' : 'pri'}" id="tg">${f.active ? 'Firma sperren' : 'Firma wieder öffnen'}</button>${f.active ? '<p class="s" style="text-align:center">Zum Löschen zuerst sperren.</p>' : '<button class="btn block red" id="del" style="margin-top:10px">Firma endgültig löschen</button>'}`}`);
   const save = active => rpc(sb, 'platform_firm_update', { p_firm: f.id, p_name: $('#ef').name.value, p_note: $('#ef').note.value, p_active: active });
   onSubmit($('#ef'), 'Speichere…', async () => { await save(f.active); closeModal(); await refresh(); toast('Gespeichert'); });
   if (f.is_main) return;
   $('#inv').onclick = async e => { e.target.disabled = true; try { const t = await rpc(sb, 'platform_firm_invite', { p_firm: f.id }); $('#ib').innerHTML = inviteHtml(f.name, t); refresh(); } catch (er) { toast(errMsg(er)); e.target.disabled = false; } };
+  if ($('#del')) $('#del').onclick = async e => {
+    if (!confirm(`${f.name} endgültig löschen?\n\nGelöscht werden: ${f.drivers} Fahrer mit PINs, das Chef-Konto und die gespeicherten Bolt- und Uber-Zugänge.\n\nDas kann nicht rückgängig gemacht werden.`)) return;
+    e.target.disabled = true;
+    try { await rpc(sb, 'platform_firm_delete', { p_firm: f.id }); closeModal(); await refresh(); toast('Gelöscht'); } catch (er) { toast(errMsg(er)); e.target.disabled = false; }
+  };
   $('#tg').onclick = async () => { if (f.active && !confirm(`${f.name} sperren? Chef und Fahrer haben dann sofort keinen Zugriff mehr. Die Daten bleiben gespeichert.`)) return; try { await save(!f.active); closeModal(); await refresh(); toast(f.active ? 'Gesperrt' : 'Wieder offen'); } catch (e) { toast(errMsg(e)); } };
 }
 boot();
