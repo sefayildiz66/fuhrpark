@@ -22,7 +22,7 @@
 <script>
 // Chef-App für Kundenfirmen: Bolt verbinden, Fahrer, PINs, Live-Ansicht
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey: 'zielpro-chef' } });
-const S = { firm: null, drivers: [], pins: new Set(), bolt: null, tab: 'live', timer: null };
+const S = { firm: null, drivers: [], pins: new Set(), bolt: null, uber: null, tab: 'live', timer: null, utimer: null };
 const BRAND = 'ZIEL <span>PRO</span>';
 const driverUrl = () => new URL('fahrer/?f=' + S.firm.code, location.href.split(/[?#]/)[0]).href;
 const inviteToken = () => new URLSearchParams(location.search).get('einladung') || '';
@@ -41,13 +41,19 @@ async function account(body) {
   return data;
 }
 async function load() {
-  const [d, p, b] = await Promise.all([sb.from('drivers').select('id,name,phone,active,bolt_driver_uuid'), rpc(sb, 'drivers_with_pin'), rpc(sb, 'bolt_status')]);
+  const [d, p, b, u] = await Promise.all([sb.from('drivers').select('id,name,phone,active,bolt_driver_uuid'), rpc(sb, 'drivers_with_pin'), rpc(sb, 'bolt_status'), rpc(sb, 'firm_uber_status')]);
   if (d.error) throw d.error;
-  S.drivers = d.data.sort(byName); S.pins = new Set(p || []); S.bolt = b;
+  S.drivers = d.data.sort(byName); S.pins = new Set(p || []); S.bolt = b; S.uber = u;
 }
+const hasBolt = () => !!S.bolt?.configured, hasUber = () => !!S.uber?.configured;
+const linked = d => !!d.bolt_driver_uuid || hasUber();   // Uber wird über den Namen zugeordnet
+async function uberFn(body = {}) { const { data, error } = await sb.functions.invoke('Uber-Ziel', { body }); if (error) throw error; return data; }
+// Namen vergleichen wie der Server: Groß/klein, Akzente und Reihenfolge egal
+const toks = n => String(n || '').replace(/[ıİ]/g, 'i').replace(/[şŞ]/g, 's').replace(/[ğĞ]/g, 'g').replace(/[üÜ]/g, 'u').replace(/[öÖ]/g, 'o').replace(/[çÇ]/g, 'c').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, ' ').trim().split(' ').filter(t => t.length > 1);
+const sameName = (a, b) => { const L = toks(a), U = toks(b); if (!L.length || !U.length) return false; const c = L.filter(t => U.includes(t)).length; return c >= Math.min(2, L.length) && (c === L.length || U.every(t => L.includes(t))); };
 
 async function boot() {
-  closeModal(); clearTimeout(S.timer);
+  closeModal(); clearTimeout(S.timer); clearTimeout(S.utimer);
   if (inviteToken()) return inviteView();
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return loginView();
@@ -57,7 +63,7 @@ async function boot() {
     if (!S.firm.active) return stopView('Der Zugang deiner Firma ist pausiert.', 'Bitte melde dich bei deinem Anbieter.');
     await load();
   } catch (e) { return stopView('Laden fehlgeschlagen', errMsg(e), true); }
-  if (!S.bolt?.configured || !S.drivers.length) S.tab = S.bolt?.configured ? 'fahrer' : 'bolt';
+  if (!hasBolt() && !hasUber()) S.tab = 'zugang'; else if (!S.drivers.length) S.tab = 'fahrer';
   shell();
 }
 function stopView(t, sub, retry) {
@@ -101,24 +107,41 @@ async function inviteView() {
 }
 
 // ---------- Rahmen ----------
-const TABS = { live: ['Live', viewLive], fahrer: ['Fahrer', viewDrivers], bolt: ['Bolt', viewBolt], firma: ['Firma', viewFirm] };
+const TABS = { live: ['Live', viewLive], fahrer: ['Fahrer', viewDrivers], zugang: ['Zugänge', viewAccess], firma: ['Firma', viewFirm] };
 function shell() {
   $('#app').innerHTML = `<header class="top"><div class="brand">${BRAND}</div><div class="who">${esc(S.firm.name)}</div></header><main id="main"></main>
     <nav class="bottom">${Object.entries(TABS).map(([k, [l]]) => `<button data-t="${k}">${l}</button>`).join('')}</nav>`;
   $('nav.bottom').onclick = e => { const b = e.target.closest('[data-t]'); if (b) go(b.dataset.t); };
   go(S.tab);
 }
-function go(t) { S.tab = t; clearTimeout(S.timer); $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); TABS[t][1]($('#main')); window.scrollTo(0, 0); }
+function go(t) { S.tab = t; clearTimeout(S.timer); clearTimeout(S.utimer); $$('nav.bottom button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); TABS[t][1]($('#main')); window.scrollTo(0, 0); }
 
 // ---------- Live ----------
-const ready = () => S.drivers.filter(d => d.active && d.bolt_driver_uuid && S.pins.has(d.id));
+const ready = () => S.drivers.filter(d => d.active && linked(d) && S.pins.has(d.id));
 function viewLive(m) {
-  const steps = [['Bolt verbinden', S.bolt?.configured, 'bolt'], ['Fahrer aus Bolt übernehmen', S.drivers.some(d => d.bolt_driver_uuid), 'fahrer'], ['Fahrern eine PIN geben und den Link schicken', ready().length > 0, 'fahrer']];
+  const steps = [['Bolt oder Uber verbinden', hasBolt() || hasUber(), 'zugang'], ['Fahrer übernehmen', S.drivers.length > 0, 'fahrer'], ['Fahrern eine PIN geben und den Link schicken', ready().length > 0, 'fahrer']];
   const open = steps.some(s => !s[1]);
   m.innerHTML = (open ? `<div class="card"><h3>Noch einzurichten</h3><ol class="steps">${steps.map(([l, ok, t], i) => `<li class="${ok ? 'done' : ''}"><span class="n">${ok ? '✓' : i + 1}</span><span>${ok ? l : `<a href="#" data-go="${t}" style="color:inherit;font-weight:650">${l}</a>`}</span></li>`).join('')}</ol></div>` : '')
-    + (S.bolt?.configured ? '<div id="live"><div class="card s">Lade…</div></div>' : '');
+    + (hasBolt() ? '<div id="live"><div class="card s">Bolt wird geladen…</div></div>' : '') + (hasUber() ? '<div id="ulive"><div class="card s">Uber wird geladen…</div></div>' : '');
   $$('[data-go]', m).forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.go); });
-  if (S.bolt?.configured) tick();
+  if (hasBolt()) tick();
+  if (hasUber()) uberTick();
+}
+const UACT = { SUPPLY_ACTIVITY_STATE_EN_ROUTE_TO_PICKUP: 'fährt zur Abholung', SUPPLY_ACTIVITY_STATE_AT_PICKUP: 'beim Kunden', SUPPLY_ACTIVITY_STATE_EN_ROUTE_TO_DROPOFF: 'fährt zum Ziel', SUPPLY_ACTIVITY_STATE_AT_DROPOFF: 'am Ziel' };
+async function uberTick() {
+  const box = $('#ulive'); if (!box) return;
+  if (document.visibilityState === 'visible') try {
+    const r = await uberFn({ mode: 'live' }); if (!box.isConnected) return;
+    if (r.status !== 'success') {
+      box.innerHTML = `<div class="card"><h3>Uber live</h3><div class="${r.error === 'uber_auth' ? 'bad' : 'warn'}">${r.error === 'uber_auth' ? 'Die Uber-Verbindung ist abgelaufen. Bitte unter „Zugänge“ neu verbinden.' : 'Uber antwortet gerade nicht.'}</div></div>`;
+    } else {
+      const on = r.drivers.filter(x => x.online).map(x => ({ ...x, name: S.drivers.find(d => sameName(d.name, x.name))?.name || x.name })).sort((a, b) => !!b.trip - !!a.trip || byName(a, b));
+      box.innerHTML = `<div class="card"><div class="row between"><h3 style="margin:0">Uber live</h3><span class="s">${new Date(r.at).toLocaleTimeString('de-AT')}</span></div>
+        <div class="s" style="margin:2px 0 8px">${on.length} online, ${on.filter(x => x.trip).length} im Auftrag</div>
+        ${on.map(x => `<div class="line"><b>${esc(x.name)}</b> <span class="s">${x.trip ? esc(UACT[x.activity] || 'im Auftrag') : 'wartet'}</span>${x.trip ? `<div>→ ${esc(x.to || 'Ziel noch unbekannt')}</div>${x.from ? `<div class="s">von ${esc(x.from)}</div>` : ''}` : ''}</div>`).join('') || '<div class="s">Gerade ist niemand online.</div>'}</div>`;
+    }
+  } catch (e) { if (box.isConnected) box.innerHTML = `<div class="card bad">${esc(errMsg(e))}</div>`; }
+  if (box.isConnected) S.utimer = setTimeout(uberTick, 15000);
 }
 const LBL = { waiting: 'wartet', on_ride: 'im Auftrag', on_break: 'Pause' };
 async function tick() {
@@ -139,34 +162,40 @@ async function tick() {
 // ---------- Fahrer ----------
 function viewDrivers(m) {
   const act = S.drivers.filter(d => d.active), off = S.drivers.filter(d => !d.active);
-  const item = d => `<button class="item" data-d="${d.id}"><div class="row between" style="flex-wrap:nowrap"><b>${esc(d.name)}</b><span class="badge ${!d.active ? 'off' : d.bolt_driver_uuid && S.pins.has(d.id) ? '' : 'wait'}">${!d.active ? 'inaktiv' : !d.bolt_driver_uuid ? 'Bolt fehlt' : S.pins.has(d.id) ? 'bereit' : 'PIN fehlt'}</span></div></button>`;
-  m.innerHTML = `<h2>Fahrer</h2><div class="row" style="margin-bottom:14px">${S.bolt?.configured ? '<button class="btn pri" id="imp">Aus Bolt übernehmen</button>' : ''}<button class="btn" id="add">Fahrer anlegen</button></div>
-    ${act.map(item).join('') || `<div class="card s">${S.bolt?.configured ? 'Noch keine Fahrer. Übernimm sie mit einem Tipp aus Bolt.' : 'Noch keine Fahrer. Verbinde zuerst Bolt, dann kannst du sie von dort übernehmen.'}</div>`}
+  const item = d => `<button class="item" data-d="${d.id}"><div class="row between" style="flex-wrap:nowrap"><b>${esc(d.name)}</b><span class="badge ${!d.active ? 'off' : linked(d) && S.pins.has(d.id) ? '' : 'wait'}">${!d.active ? 'inaktiv' : !linked(d) ? 'Bolt fehlt' : S.pins.has(d.id) ? 'bereit' : 'PIN fehlt'}</span></div></button>`;
+  m.innerHTML = `<h2>Fahrer</h2><div class="row" style="margin-bottom:14px">${hasBolt() ? '<button class="btn pri" id="imp">Aus Bolt übernehmen</button>' : ''}${hasUber() ? '<button class="btn pri" id="impu">Aus Uber übernehmen</button>' : ''}<button class="btn" id="add">Fahrer anlegen</button></div>
+    ${act.map(item).join('') || `<div class="card s">${hasBolt() || hasUber() ? 'Noch keine Fahrer. Übernimm sie mit einem Tipp.' : 'Noch keine Fahrer. Verbinde zuerst Bolt oder Uber, dann kannst du sie von dort übernehmen.'}</div>`}
     ${off.length ? `<h3 style="margin-top:18px">Inaktiv</h3>${off.map(item).join('')}` : ''}`;
-  if ($('#imp')) $('#imp').onclick = importForm; $('#add').onclick = () => driverForm({ active: true });
+  if ($('#imp')) $('#imp').onclick = () => importForm('Bolt'); if ($('#impu')) $('#impu').onclick = () => importForm('Uber'); $('#add').onclick = () => driverForm({ active: true });
   $$('[data-d]', m).forEach(b => b.onclick = () => driverForm(S.drivers.find(d => d.id === b.dataset.d)));
 }
 const reload = async () => { await load(); go('fahrer'); };
-async function importForm() {
-  const body = openModal('Aus Bolt übernehmen', '<div class="s">Lade Fahrer von Bolt…</div>');
-  let list; try { list = (await boltFn('admin_drivers')).drivers; } catch (e) { if (body.isConnected) body.innerHTML = `<div class="bad">${esc(errMsg(e))}</div>`; return; }
+async function importForm(src) {
+  const body = openModal(`Aus ${src} übernehmen`, `<div class="s">Lade Fahrer von ${src}…</div>`), uber = src === 'Uber';
+  let list; try {
+    if (uber) {
+      const r = await uberFn({ mode: 'live' });
+      if (r.status !== 'success') throw new Error(r.error === 'uber_auth' ? 'Die Uber-Verbindung ist abgelaufen. Bitte neu verbinden.' : 'Uber antwortet gerade nicht');
+      list = r.drivers.map(x => ({ uuid: x.driverId, name: x.name }));
+    } else list = (await boltFn('admin_drivers')).drivers;
+  } catch (e) { if (body.isConnected) body.innerHTML = `<div class="bad">${esc(errMsg(e))}</div>`; return; }
   if (!body.isConnected) return;
-  const have = new Set(S.drivers.map(d => d.bolt_driver_uuid)), neu = list.filter(x => !have.has(x.uuid) && x.name).sort(byName);
-  if (!neu.length) { body.innerHTML = '<div class="s">Alle Bolt-Fahrer sind schon übernommen.</div>'; return; }
+  const have = new Set(S.drivers.map(d => d.bolt_driver_uuid)), neu = list.filter(x => x.name && !have.has(x.uuid) && !S.drivers.some(d => (uber || !d.bolt_driver_uuid) && sameName(d.name, x.name))).sort(byName);
+  if (!neu.length) { body.innerHTML = `<div class="s">Alle Fahrer aus ${src} sind schon in deiner Liste.</div>`; return; }
   body.innerHTML = `<form id="imf"><label class="chk" style="border-top:0"><input type="checkbox" id="all" checked> <b>Alle ${neu.length} auswählen</b></label>${neu.map(x => `<label class="chk"><input type="checkbox" name="u" value="${esc(x.uuid)}" checked> ${esc(x.name)}</label>`).join('')}
     <button class="btn pri block" type="submit" style="margin-top:14px">Übernehmen</button><div class="err"></div></form>`;
   $('#all').onchange = e => $$('[name=u]', body).forEach(c => c.checked = e.target.checked);
   onSubmit($('#imf'), 'Übernehme…', async () => {
     const sel = new Set($$('[name=u]:checked', body).map(c => c.value)); if (!sel.size) throw new Error('Bitte mindestens einen Fahrer auswählen');
-    const { error } = await sb.from('drivers').insert(neu.filter(x => sel.has(x.uuid)).map(x => ({ name: x.name, phone: x.phone || null, bolt_driver_uuid: x.uuid }))); if (error) throw error;
+    const { error } = await sb.from('drivers').insert(neu.filter(x => sel.has(x.uuid)).map(x => ({ name: x.name, phone: x.phone || null, ...(uber ? {} : { bolt_driver_uuid: x.uuid }) }))); if (error) throw error;
     closeModal(); await reload(); toast(sel.size + ' Fahrer übernommen');
   });
 }
 const randomPin = () => String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
 const driverMsg = pin => `Hallo! Hier ist deine Ziel-App von ${S.firm.name}:\n${driverUrl()}\n\nDeine PIN: ${pin}\n\nLink öffnen, dann:\niPhone (Safari): Teilen → „Zum Home-Bildschirm“\nAndroid (Chrome): ⋮ → „Zum Startbildschirm hinzufügen“`;
 function driverForm(d) {
-  const body = openModal(d.id ? d.name : 'Neuer Fahrer', `<form id="df" class="card"><label class="f">Name<input name="name" value="${esc(d.name)}" required></label><label class="f">Telefon<input name="phone" type="tel" value="${esc(d.phone)}"></label>
-      ${S.bolt?.configured ? '<label class="f">Bolt-Konto<select name="bolt" disabled><option>Lade…</option></select></label>' : ''}
+  const body = openModal(d.id ? d.name : 'Neuer Fahrer', `<form id="df" class="card"><label class="f">Name<input name="name" value="${esc(d.name)}" required></label>${hasUber() ? '<p class="s" style="margin:-6px 0 12px">Der Name muss gleich sein wie bei Uber, sonst findet die App die Uber-Fahrt nicht.</p>' : ''}<label class="f">Telefon<input name="phone" type="tel" value="${esc(d.phone)}"></label>
+      ${hasBolt() ? '<label class="f">Bolt-Konto<select name="bolt" disabled><option>Lade…</option></select></label>' : ''}
       ${d.id ? `<label class="chk" style="border-top:0"><input type="checkbox" name="active" ${d.active ? 'checked' : ''}> Aktiv</label>` : ''}
       <button class="btn pri block" type="submit">Speichern</button><div class="err"></div></form>
     ${d.id && d.active ? `<div class="card" id="pinbox"><h3>PIN</h3><p class="s" style="margin:0 0 10px">${S.pins.has(d.id) ? 'Eine PIN ist gesetzt. Eine neue PIN meldet den Fahrer auf allen Handys ab.' : 'Ohne PIN kann sich der Fahrer nicht anmelden.'}</p>
@@ -196,16 +225,40 @@ function driverForm(d) {
 }
 
 // ---------- Bolt ----------
-function viewBolt(m) {
-  const b = S.bolt;
-  m.innerHTML = `<h2>Bolt-Zugang</h2><div class="card">${b?.configured ? `<p style="margin:0 0 12px"><b class="ok">✓ Verbunden</b> mit ${esc(b.company_name)}</p>` : `<ol class="s" style="margin:0 0 14px;padding-left:20px"><li>Am Computer <b>fleets.bolt.eu</b> öffnen und anmelden</li><li>Einstellungen → API öffnen</li><li>Zugang erstellen, Client-ID und Secret hier eintragen</li></ol>`}
+function viewAccess(m) {
+  const b = S.bolt, u = S.uber;
+  m.innerHTML = `<h2>Zugänge</h2><div class="card"><h3>Bolt</h3>${b?.configured ? `<p style="margin:0 0 12px"><b class="ok">✓ Verbunden</b> mit ${esc(b.company_name)}</p>` : `<ol class="s" style="margin:0 0 14px;padding-left:20px"><li>Am Computer <b>fleets.bolt.eu</b> öffnen und anmelden</li><li>Einstellungen → API öffnen</li><li>Zugang erstellen, Client-ID und Secret hier eintragen</li></ol>`}
     <form id="bf" autocomplete="off"><label class="f">Client-ID<input name="cid" value="${esc(b?.client_id)}" autocapitalize="off" spellcheck="false" required></label>
     <label class="f">Client-Secret<input name="sec" type="password" autocomplete="new-password" placeholder="${b?.configured ? 'gespeichert, nur zum Ändern ausfüllen' : ''}" required></label>
     <button class="btn pri block" type="submit">Speichern und testen</button><div class="err"></div></form></div>
-    <p class="s">Das Secret wird verschlüsselt gespeichert und nie wieder angezeigt.</p>`;
+    <div class="card"><h3>Uber</h3>${u?.configured ? `<p id="ust" class="s" style="margin:0 0 12px">Prüfe Verbindung…</p>` : ''}
+      <details class="s" ${u?.configured ? '' : 'open'} style="margin-bottom:12px"><summary>So geht es (am Computer in Chrome)</summary><ol style="padding-left:20px;margin:8px 0 0">
+        <li><b>fleethub.uber.com</b> öffnen und mit deinem Uber-Konto anmelden. Dein Uber-Passwort gibst du nur dort ein, nie hier.</li>
+        <li>Die Adresse oben im Browser kopieren und unten als Uber-Adresse einfügen.</li>
+        <li><b>F12</b> drücken, Reiter <b>Network</b> öffnen, Seite neu laden (F5).</li>
+        <li>Nach „api“ suchen, eine Anfrage anklicken (z. B. GetDriverLiveLocation).</li>
+        <li>Unter <b>Request Headers</b> den ganzen Wert bei <b>cookie</b> kopieren und unten einfügen.</li></ol></details>
+      <form id="uf" autocomplete="off"><label class="f">Uber-Adresse<input name="org" value="${esc(u?.org_id)}" placeholder="https://fleethub.uber.com/orgs/…" autocapitalize="off" spellcheck="false" required></label>
+      <label class="f">Cookie<textarea name="ck" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${u?.configured ? 'gespeichert, nur zum Ändern einfügen' : ''}" required></textarea></label>
+      <label class="chk" style="align-items:flex-start;margin-bottom:12px"><input type="checkbox" name="ok" required> <span class="s">Ich weiß, dass das keine offizielle Uber-Schnittstelle ist. Uber kann sie jederzeit sperren oder mein Konto einschränken. Das Cookie gibt vollen Zugriff auf mein Uber-Fleet-Konto, und ich darf diesen Zugang verwenden.</span></label>
+      <button class="btn pri block" type="submit">Speichern und testen</button><div class="err"></div></form>
+      ${u?.configured ? '<button class="btn red block" id="udel" style="margin-top:10px">Uber trennen</button>' : ''}</div>
+    <p class="s">Bolt-Secret und Uber-Cookie werden verschlüsselt gespeichert und nie wieder angezeigt.</p>`;
+  if (u?.configured) {
+    uberFn().then(r => { const el = $('#ust'); if (el) el.innerHTML = r.status === 'success' ? `<b class="ok">✓ Verbunden</b>, ${Number(r.online) || 0} von ${Number(r.total) || 0} Fahrern online` : r.error === 'uber_auth' ? '<b class="bad">Verbindung abgelaufen.</b> Bitte ein neues Cookie einfügen.' : '<span class="warn">Uber antwortet gerade nicht.</span>'; }).catch(e => { const el = $('#ust'); if (el) el.textContent = errMsg(e); });
+    $('#udel').onclick = async () => { if (!confirm('Uber trennen? Das gespeicherte Cookie wird gelöscht.')) return; try { await rpc(sb, 'firm_uber_delete'); await load(); go('zugang'); toast('Uber getrennt'); } catch (e) { toast(errMsg(e)); } };
+  }
+  onSubmit($('#uf'), 'Prüfe bei Uber…', async f => {
+    const org = (f.org.value.match(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/i) || [])[0]; if (!org) throw new Error('uber_org');
+    if (f.ck.value.trim().length < 20) throw new Error('uber_cookie');
+    const r = await uberFn({ mode: 'test', cookie: f.ck.value, org });
+    if (r.status !== 'success') throw new Error(r.error === 'uber_auth' ? 'Uber hat das Cookie abgelehnt. Bitte den ganzen Wert neu kopieren.' : 'Uber antwortet gerade nicht. Bitte prüfe die Uber-Adresse oder versuch es später nochmal.');
+    await rpc(sb, 'firm_uber_set', { p_cookie: f.ck.value, p_org: org, p_consent: f.ok.checked });
+    await load(); toast(`Uber verbunden, ${r.total} Fahrer gefunden`); go(S.drivers.length ? 'zugang' : 'fahrer');
+  });
   onSubmit($('#bf'), 'Prüfe bei Bolt…', async f => {
     const r = await boltFn('admin_config', { client_id: f.cid.value.trim(), client_secret: f.sec.value.trim() });
-    await load(); toast('Verbunden: ' + (r.company_name || r.company_id)); go(S.drivers.length ? 'bolt' : 'fahrer');
+    await load(); toast('Verbunden: ' + (r.company_name || r.company_id)); go(S.drivers.length ? 'zugang' : 'fahrer');
   });
 }
 

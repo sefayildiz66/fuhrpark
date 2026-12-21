@@ -1,6 +1,6 @@
 // Ziel-App für Fahrer – gemeinsam für YILDIZ (ziel/) und Kundenfirmen (pro/fahrer/)
 // Die Seite setzt vorher window.ZIEL = { brand, uber, base, prefix, firm }
-//   firm: true -> Kundenfirma, Anmeldung mit Firmencode (?f=CODE) + PIN
+//   firm: true -> Kundenfirma, Anmeldung mit Firmencode (?f=CODE) + PIN; ob Uber dabei ist, sagt der Server (ziel_poll.uber)
 const CFG = { brand: 'YILDIZ <span>ZIEL</span>', uber: true, base: '', prefix: 'ziel', firm: false, ...(window.ZIEL || {}) };
 const FN = 'https://kckxddllyfuhzchdqxyx.supabase.co/functions/v1/bolt-ziel';
 const UBER_FN = 'https://kckxddllyfuhzchdqxyx.supabase.co/functions/v1/Uber-Ziel';
@@ -25,7 +25,7 @@ const store = {
 };
 let TOKEN = store.get(CFG.prefix + '_token'), NAME = store.get(CFG.prefix + '_name') || '';
 let timer = null, lastRef = null, lastUberRef = null, lastData = null, lastUber = null, failCount = 0, wake = null, actx = null;
-let uberBusy = false, uberFails = 0, uberErr = null;
+let uberAt = 0, uberBusy = false, uberFails = 0, uberErr = null;
 const UBER_TIMEOUT_MS = 5000;
 
 async function call(action, body = {}) {
@@ -61,7 +61,9 @@ async function pollUber() {
 // Läuft unabhängig von Bolt: Bolt wartet nie auf Uber
 function uberTick() {
   if (!CFG.uber || uberBusy || !TOKEN || document.visibilityState !== 'visible') return;
-  uberBusy = true;
+  // Kundenfirmen: Uber höchstens alle 6 Sekunden abfragen
+  if (CFG.firm && Date.now() - uberAt < 5500) return;
+  uberAt = Date.now(); uberBusy = true;
   pollUber().then(res => {
     if (!res) return;
     if (res.status === 'success') {
@@ -71,7 +73,7 @@ function uberTick() {
       if (uRef && uRef !== lastUberRef) beep();
       lastUberRef = uRef; lastUber = trip;
     } else {
-      uberFails = 0; uberErr = res.error === 'uber_auth' ? 'auth' : 'down';
+      uberFails = 0; uberErr = res.error === 'not_configured' ? null : res.error === 'uber_auth' ? 'auth' : 'down';
       lastUber = null; lastUberRef = null;
     }
   }).catch(() => {
@@ -318,7 +320,7 @@ function renderAll() {
 
   const idle = d.error === 'inactive' ? 'Der Zugang deiner Firma ist pausiert. Bitte dem Chef Bescheid geben.'
     : !CFG.uber && d.error === 'not_linked' ? 'Dein Bolt-Konto ist noch nicht verknüpft. Bitte dem Chef Bescheid geben.'
-    : !CFG.uber && d.error === 'not_configured' ? 'Der Bolt-Zugang deiner Firma ist noch nicht eingerichtet.'
+    : !CFG.uber && d.error === 'not_configured' ? 'Der Zugang deiner Firma ist noch nicht eingerichtet.'
     : CFG.uber ? 'Kein aktiver Auftrag (Uber & Bolt).' : 'Kein aktiver Bolt-Auftrag.';
   if (html) {
     body.innerHTML = html + uberMsg;
@@ -337,6 +339,7 @@ async function poll() {
     failCount = 0;
     if (d.error === 'session') { TOKEN = null; store.set(CFG.prefix + '_token', null); return viewPin('Bitte neu anmelden'); }
     lastData = d;
+    if (CFG.firm) { CFG.uber = !!d.uber; if (!CFG.uber) { lastUber = null; uberErr = null; } }
     const ref = d.order && STATE[d.order.state]?.[1] !== 'end' ? d.order.ref : null;
     if (ref && ref !== lastRef) beep();
     lastRef = ref;

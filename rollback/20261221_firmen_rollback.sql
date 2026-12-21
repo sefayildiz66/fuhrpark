@@ -6,6 +6,8 @@ delete from public.admins where firm_id <> public.main_firm();
 delete from public.pin_attempts where firm_id <> public.main_firm();
 delete from fuhrpark_private.bolt_config where firm_id <> public.main_firm();
 update fuhrpark_private.bolt_config c set client_secret = s.decrypted_secret from vault.decrypted_secrets s where s.id = c.secret_id;
+delete from vault.secrets where id in (select secret_id from fuhrpark_private.uber_firm);
+drop table fuhrpark_private.uber_firm;
 drop policy "chef drivers" on public.drivers;
 drop policy "eigene abos anlegen" on public.push_subscriptions;
 drop index public.drivers_bolt_driver_uuid_uq;
@@ -17,6 +19,7 @@ update fuhrpark_private.bolt_config set id = 1;
 alter table fuhrpark_private.bolt_config alter column id set default 1, alter column id set not null, add primary key (id), add constraint bolt_config_id_check check (id = 1);
 create unique index drivers_bolt_driver_uuid_uq on public.drivers(bolt_driver_uuid) where bolt_driver_uuid is not null;
 drop function public.bolt_cfg_get(uuid), public.bolt_cfg_set(jsonb, uuid), public.bolt_kick(uuid), public.ziel_login(text, text),
+  public.firm_uber_set(text, uuid, boolean), public.firm_uber_delete(), public.firm_uber_status(), public.uber_access(uuid), public.uber_session(uuid), public.firm_has_uber(uuid),
   public.firm_me(), public.firm_rename(text), public.firm_invite_info(text, text), public.firm_invite_use(text, uuid), public.platform_firms(),
   public.platform_firm_create(text, text), public.platform_firm_invite(uuid), public.platform_firm_update(uuid, text, text, boolean);
 do $$ declare f record; begin

@@ -8,6 +8,7 @@ const ERR = {
   not_admin: 'Keine Berechtigung', not_platform_admin: 'Keine Berechtigung', pin_format: 'Die PIN muss 4 bis 6 Ziffern haben',
   pin_taken: 'Diese PIN hat schon ein anderer Fahrer', 'Invalid login credentials': 'E-Mail oder Passwort ist falsch',
   drivers_bolt_driver_uuid_uq: 'Dieses Bolt-Konto ist schon mit einem anderen Fahrer verknüpft', firms_name_check: 'Bitte einen Firmennamen eingeben',
+  uber_org: 'In der Uber-Adresse fehlt die Firmennummer. Bitte die ganze Adresse kopieren', uber_cookie: 'Bitte den ganzen Cookie-Wert einfügen', uber_consent: 'Bitte den Hinweis bestätigen',
   main_firm: 'Die eigene Firma kann nicht gesperrt werden', 'Failed to fetch': 'Keine Verbindung zum Server',
 };
 const errMsg = e => { const m = e?.message || String(e); for (const k in ERR) if (m.includes(k)) return ERR[k]; return m; };

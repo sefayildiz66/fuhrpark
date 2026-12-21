@@ -6,47 +6,43 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const admin = createClient(SB_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
+async function mainFirm(): Promise<string> {
+  const { data, error } = await admin.rpc("main_firm");
+  if (error || !data) throw new Error("main_firm");
+  return String(data);
+}
+
 // Wer darf fragen? Fahrer (Ziel-App, Sitzungs-Token -> nur eigene Fahrt), Chef (Fuhrpark-App) oder interne Prüfung
-async function caller(req: Request, body: any): Promise<{ kind: "driver"; name: string } | { kind: "full" } | null> {
+async function caller(req: Request, body: any): Promise<{ kind: "driver"; name: string; firm: string } | { kind: "full"; firm: string } | null> {
   if (body?.token) {
-    const { data, error } = await admin.rpc("ziel_session", { p_token: String(body.token) });
-    if (!error && data?.name) return { kind: "driver", name: String(data.name) };
+    const { data, error } = await admin.rpc("uber_session", { p_token: String(body.token) });
+    if (!error && data?.name && data?.firm) return { kind: "driver", name: String(data.name), firm: String(data.firm) };
     return null;
   }
   const cron = req.headers.get("x-cron-secret");
   if (cron) {
     const { data } = await admin.from("app_secrets").select("value").eq("key", "cron_secret").maybeSingle();
-    return data?.value && cron === data.value ? { kind: "full" } : null;
+    return data?.value && cron === data.value ? { kind: "full", firm: await mainFirm() } : null;
   }
   const auth = req.headers.get("Authorization") || "";
   const jwt = auth.replace(/^Bearer\s+/i, "");
   if (!jwt) return null;
-  if (jwt === SERVICE_KEY) return { kind: "full" };
+  if (jwt === SERVICE_KEY) return { kind: "full", firm: await mainFirm() };
   try {
     const user = createClient(SB_URL, ANON_KEY, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
-    const { data } = await user.rpc("is_admin");
-    if (data === true) return { kind: "full" };
+    const { data } = await user.rpc("my_firm");
+    if (typeof data === "string" && data) return { kind: "full", firm: data };
   } catch { /* kein Chef */ }
   return null;
 }
 
-let ORG_ID = "";
-async function orgId() {
-  if (ORG_ID) return ORG_ID;
-  const { data } = await admin.from("app_secrets").select("value").eq("key", "uber_org_id").maybeSingle();
-  ORG_ID = data?.value || "";
-  return ORG_ID;
-}
-
-// Cookie kommt zuerst aus der Datenbank (vom Chef in der Fuhrpark-App eingefügt), sonst aus dem Secret UBER_COOKIE
-async function getCookie(): Promise<{ cookie: string | null; source: string }> {
-  try {
-    const { data, error } = await admin.rpc("uber_cfg_get");
-    if (!error && typeof data === "string" && data) return { cookie: data, source: "app" };
-    if (error) console.error("uber_cfg_get", error.message);
-  } catch (e) { console.error("uber_cfg_get", (e as Error).message); }
-  const env = Deno.env.get("UBER_COOKIE");
-  return { cookie: env || null, source: "secret" };
+// Uber-Verbindung genau der Firma des Aufrufers. Nur die Hauptfirma darf auf das alte Secret UBER_COOKIE zurückfallen.
+async function getAccess(firm: string): Promise<{ cookie: string | null; org: string; source: string }> {
+  const { data, error } = await admin.rpc("uber_access", { p_firm: firm });
+  if (error) throw error;
+  if (data?.cookie) return { cookie: String(data.cookie), org: String(data.org || ""), source: "app" };
+  if (data?.main === true) return { cookie: Deno.env.get("UBER_COOKIE") || null, org: String(data.org || ""), source: "secret" };
+  return { cookie: null, org: "", source: "none" };
 }
 
 const corsHeaders = {
@@ -174,9 +170,12 @@ serve(async (req) => {
     const filterDriverName = who.kind === "driver" ? who.name : String(reqBody?.driverName || "").trim();
     const filterDriverId = who.kind === "full" ? String(reqBody?.driverId || "") : "";
 
-    const { cookie: uberCookie, source } = await getCookie();
+    // Chef prüft eine neue Verbindung, bevor sie gespeichert wird (mode "test"): nur diese Angaben verwenden, nichts speichern
+    const { cookie: uberCookie, org, source } = who.kind === "full" && reqBody?.mode === "test"
+      ? { cookie: String(reqBody.cookie || "").trim().replace(/^cookie\s*:\s*/i, "").replace(/[\r\n]+/g, ""), org: String(reqBody.org || ""), source: "test" }
+      : await getAccess(who.firm);
+    if (source === "none") return reply({ status: "error", error: "not_configured" });
     if (!uberCookie) return reply({ status: "error", error: "uber_auth", message: "Kein Uber-Cookie gespeichert" });
-    const org = await orgId();
 
     const response = await fetch(
       "https://fleethub.uber.com/api/GetDriverLiveLocation?localeCode=de-DE",

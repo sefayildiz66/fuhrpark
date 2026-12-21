@@ -39,7 +39,7 @@ function loginView() {
   $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>Anmeldung mit deinem Fuhrpark-Konto</p><form id="lf"><label class="f">E-Mail<input type="email" name="email" autocomplete="username" required></label><label class="f">Passwort<input type="password" name="pw" autocomplete="current-password" required></label><button class="btn pri block" type="submit">Anmelden</button><div class="err" style="color:#ff9d95"></div></form></div>`;
   onSubmit($('#lf'), 'Melde an…', async f => { const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.pw.value }); if (error) throw error; boot(); });
 }
-const state = f => !f.active ? ['gesperrt', 'off'] : f.is_main ? ['eigene Firma', ''] : !f.chefs.length ? ['Einladung offen', 'wait'] : !f.bolt ? ['Bolt fehlt', 'wait'] : ['aktiv', ''];
+const state = f => !f.active ? ['gesperrt', 'off'] : f.is_main ? ['eigene Firma', ''] : !f.chefs.length ? ['Einladung offen', 'wait'] : !f.bolt && !f.uber ? ['Zugang fehlt', 'wait'] : ['aktiv', ''];
 function draw() {
   const k = FIRMS.filter(f => !f.is_main);
   $('#app').innerHTML = `<header class="top"><div class="brand">${BRAND}</div><button class="btn sm pri" id="new">+ Firma</button></header><main>
@@ -61,7 +61,7 @@ function createForm() {
 }
 function firmForm(f) {
   const body = openModal(f.name, `<div class="card"><div class="row between"><div><div class="s">Firmencode</div><div class="codebox">${esc(f.code)}</div></div><span class="badge ${state(f)[1]}">${state(f)[0]}</span></div>
-      <div class="line" style="margin-top:10px"><span class="s">Chef:</span> ${f.chefs.map(esc).join(', ') || 'noch nicht angemeldet'}</div><div class="line"><span class="s">Bolt:</span> ${f.bolt ? esc(f.bolt_name || 'verbunden') : 'nicht verbunden'}</div>
+      <div class="line" style="margin-top:10px"><span class="s">Chef:</span> ${f.chefs.map(esc).join(', ') || 'noch nicht angemeldet'}</div><div class="line"><span class="s">Bolt:</span> ${f.bolt ? esc(f.bolt_name || 'verbunden') : 'nicht verbunden'}</div><div class="line"><span class="s">Uber:</span> ${f.uber ? 'verbunden' : 'nicht verbunden'}</div>
       <div class="line"><span class="s">Fahrer:</span> ${f.drivers}, davon ${f.pins} mit PIN</div><div class="line"><span class="s">Angelegt:</span> ${fmtDT(f.created_at)}</div></div>
     <form id="ef" class="card"><label class="f">Firmenname<input name="name" value="${esc(f.name)}" maxlength="120" required></label><label class="f">Notiz (nur für dich)<textarea name="note" rows="2">${esc(f.note)}</textarea></label><button class="btn pri" type="submit">Speichern</button><div class="err"></div></form>
     ${f.is_main ? '' : `<div class="card" id="ib"><h3>Einladung</h3><p class="s" style="margin:0 0 10px">${f.chefs.length ? 'Ein neuer Link hilft, wenn der Chef sein Passwort vergessen hat. Er meldet sich damit mit derselben E-Mail an.' : f.invite_until ? 'Offener Link gültig bis ' + fmtDT(f.invite_until) + '. Ein neuer Link macht den alten ungültig.' : 'Kein gültiger Link vorhanden.'}</p><button class="btn" id="inv">Neuen Link erstellen</button></div>

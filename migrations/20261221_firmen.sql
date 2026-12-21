@@ -3,6 +3,7 @@
 -- YILDIZ TAXI ist die Hauptfirma (is_main). public.is_admin() bedeutet weiterhin NUR "Chef der Hauptfirma":
 -- Strafen, Fahrzeuge, Zuteilungen, Dokumente, Abrechnung, Uber, 40100 und myPOS bleiben damit für Kundenfirmen gesperrt.
 -- Kundenfirmen laufen ausschließlich über public.my_firm().
+-- Uber: jede Kundenfirma hat ihre eigene Verbindung in fuhrpark_private.uber_firm; die von YILDIZ bleibt unverändert in uber_config.
 begin;
 
 -- ---------- Sicherung der betroffenen Daten ----------
@@ -213,6 +214,75 @@ language sql stable security definer set search_path to '' as $$
   from fuhrpark_private.bolt_config c where c.firm_id = public.my_firm()
 $$;
 
+-- ---------- Uber-Verbindung je Kundenfirma ----------
+create table fuhrpark_private.uber_firm (
+  firm_id uuid primary key references public.firms(id) on delete cascade,
+  org_id uuid not null,
+  secret_id uuid not null,             -- Cookie, verschlüsselt im Vault
+  consent_at timestamptz not null,     -- Chef hat den Hinweis zur inoffiziellen Verbindung bestätigt
+  updated_at timestamptz not null default now()
+);
+alter table fuhrpark_private.uber_firm enable row level security;
+revoke all on fuhrpark_private.uber_firm from public, anon, authenticated;
+
+create function public.firm_uber_set(p_cookie text, p_org uuid, p_consent boolean) returns void
+language plpgsql security definer set search_path to '' as $$
+declare v_firm uuid := public.my_firm(); v text := btrim(coalesce(p_cookie, '')); v_id uuid;
+begin
+  if v_firm is null or v_firm = public.main_firm() then raise exception 'not_admin'; end if;
+  if p_consent is not true then raise exception 'uber_consent'; end if;
+  if p_org is null then raise exception 'uber_org'; end if;
+  v := regexp_replace(regexp_replace(v, '^cookie\s*:\s*', '', 'i'), '[\r\n]+', '', 'g');
+  if length(v) < 20 or length(v) > 20000 then raise exception 'uber_cookie'; end if;
+  select secret_id into v_id from fuhrpark_private.uber_firm where firm_id = v_firm;
+  if v_id is not null and exists (select 1 from vault.secrets where id = v_id) then
+    perform vault.update_secret(v_id, v);
+  else
+    v_id := vault.create_secret(v, 'uber_firm_' || gen_random_uuid()::text, 'Uber-Verbindung einer Kundenfirma');
+  end if;
+  insert into fuhrpark_private.uber_firm(firm_id, org_id, secret_id, consent_at) values (v_firm, p_org, v_id, now())
+    on conflict (firm_id) do update set org_id = excluded.org_id, secret_id = excluded.secret_id, consent_at = now(), updated_at = now();
+end $$;
+
+create function public.firm_uber_delete() returns void
+language plpgsql security definer set search_path to '' as $$
+declare v_id uuid;
+begin
+  if public.my_firm() is null then raise exception 'not_admin'; end if;
+  delete from fuhrpark_private.uber_firm where firm_id = public.my_firm() returning secret_id into v_id;
+  delete from vault.secrets where id = v_id;
+end $$;
+
+create function public.firm_uber_status() returns jsonb
+language sql stable security definer set search_path to '' as $$
+  select jsonb_build_object('configured', u.firm_id is not null, 'org_id', u.org_id, 'updated_at', u.updated_at)
+  from (select public.my_firm() as id) m left join fuhrpark_private.uber_firm u on u.firm_id = m.id where m.id is not null
+$$;
+
+-- Nur Edge Function Uber-Ziel: Verbindung genau dieser Firma. Kein Rückfall auf eine andere Firma.
+create function public.uber_access(p_firm uuid) returns jsonb
+language sql stable security definer set search_path to '' as $$
+  select case when f.is_main then jsonb_build_object('main', true,
+      'cookie', (select nullif(c.cookie, '') from fuhrpark_private.uber_config c where c.id = 1),
+      'org', (select value from public.app_secrets where key = 'uber_org_id'))
+    else (select jsonb_build_object('main', false, 'cookie', s.decrypted_secret, 'org', u.org_id)
+      from fuhrpark_private.uber_firm u join vault.decrypted_secrets s on s.id = u.secret_id where u.firm_id = f.id) end
+  from public.firms f where f.id = p_firm and f.active
+$$;
+
+-- Fahrer-Sitzung samt Firma (für Uber-Ziel)
+create function public.uber_session(p_token uuid) returns jsonb
+language sql stable security definer set search_path to '' as $$
+  select jsonb_build_object('name', d.name, 'firm', d.firm_id)
+  from fuhrpark_private.ziel_sessions s join public.drivers d on d.id = s.driver_id join public.firms f on f.id = d.firm_id
+  where s.token = p_token and s.last_seen > now() - interval '30 days' and d.active and f.active
+$$;
+
+create function public.firm_has_uber(p_firm uuid) returns boolean
+language sql stable security definer set search_path to '' as $$
+  select exists (select 1 from public.firms where id = p_firm and is_main) or exists (select 1 from fuhrpark_private.uber_firm where firm_id = p_firm)
+$$;
+
 -- ---------- PINs je Firma ----------
 create or replace function public.drivers_with_pin() returns setof uuid
 language sql stable security definer set search_path to '' as $$
@@ -292,8 +362,8 @@ begin
   return jsonb_build_object('token', v_tok, 'name', v_drv.name, 'linked', v_drv.bolt_driver_uuid is not null, 'firm', f.name);
 end $$;
 
--- Wird von der Uber-Funktion benutzt, die mit dem Uber-Zugang der Hauptfirma arbeitet:
--- Sitzungen anderer Firmen gelten hier als ungültig, damit deren Fahrer nie Uber-Daten der Hauptfirma sehen.
+-- Nur Fahrer der Hauptfirma: schützt die alte Uber-Ziel-Version, die immer den Uber-Zugang der Hauptfirma benutzt.
+-- Die neue Version verwendet uber_session (mit Firma).
 create or replace function public.ziel_session(p_token uuid) returns jsonb
 language plpgsql security definer set search_path to '' as $$
 declare v record;
@@ -310,9 +380,9 @@ end $$;
 
 create or replace function public.ziel_poll(p_token uuid) returns jsonb
 language plpgsql security definer set search_path to '' as $$
-declare s record; c record; me jsonb;
+declare s record; c record; me jsonb; v_uber boolean;
 begin
-  select ss.last_seen, d.name, d.bolt_driver_uuid, d.active, d.firm_id, f.active as firm_active, f.is_main into s
+  select ss.last_seen, d.name, d.bolt_driver_uuid, d.active, d.firm_id, f.active as firm_active into s
     from fuhrpark_private.ziel_sessions ss join public.drivers d on d.id = ss.driver_id join public.firms f on f.id = d.firm_id
     where ss.token = p_token and ss.last_seen > now() - interval '30 days';
   if not found or not s.active then return jsonb_build_object('error', 'session'); end if;
@@ -320,14 +390,15 @@ begin
   if s.last_seen < now() - interval '5 minutes' then
     update fuhrpark_private.ziel_sessions set last_seen = now() where token = p_token;
   end if;
-  if s.bolt_driver_uuid is null then return jsonb_build_object('error', 'not_linked', 'name', s.name, 'uber', s.is_main); end if;
+  v_uber := public.firm_has_uber(s.firm_id);
+  if s.bolt_driver_uuid is null then return jsonb_build_object('error', 'not_linked', 'name', s.name, 'uber', v_uber); end if;
   perform public.bolt_kick(s.firm_id);
   select client_id, company_id, live, live_at, api_version into c from fuhrpark_private.bolt_config where firm_id = s.firm_id;
-  if c.client_id is null or c.company_id is null then return jsonb_build_object('error', 'not_configured', 'name', s.name, 'uber', s.is_main); end if;
+  if c.client_id is null or c.company_id is null then return jsonb_build_object('error', 'not_configured', 'name', s.name, 'uber', v_uber); end if;
   select e into me from jsonb_array_elements(case when jsonb_typeof(c.live) = 'array' then c.live else '[]'::jsonb end) e
     where e->>'uuid' = s.bolt_driver_uuid::text limit 1;
   return jsonb_build_object('name', s.name, 'at', c.live_at, 'stale', c.live_at is null or c.live_at < now() - interval '40 seconds',
-    'online', me is not null, 'state', me->>'state', 'order', me->'order', 'api', c.api_version, 'uber', s.is_main);
+    'online', me is not null, 'state', me->>'state', 'order', me->'order', 'api', c.api_version, 'uber', v_uber);
 end $$;
 
 -- ---------- Chef einer Firma ----------
@@ -383,7 +454,7 @@ begin
       'drivers', (select count(*) from public.drivers d where d.firm_id = f.id and d.active),
       'pins', (select count(*) from public.driver_pins p join public.drivers d on d.id = p.driver_id where d.firm_id = f.id and d.active),
       'last_seen', (select max(s.last_seen) from fuhrpark_private.ziel_sessions s join public.drivers d on d.id = s.driver_id where d.firm_id = f.id),
-      'bolt', b.client_id is not null and b.company_id is not null, 'bolt_name', b.company_name)
+      'uber', public.firm_has_uber(f.id), 'bolt', b.client_id is not null and b.company_id is not null, 'bolt_name', b.company_name)
       order by f.is_main desc, f.active desc, lower(f.name))
     from public.firms f left join fuhrpark_private.bolt_config b on b.firm_id = f.id), '[]'::jsonb);
 end $$;
@@ -424,14 +495,14 @@ revoke execute on function fuhrpark_private.new_firm_code() from public, anon, a
 revoke execute on function public.main_firm(), public.my_firm(), public.is_admin(), public.is_platform_admin(), public.claim_admin(),
   public.bolt_cfg_get(uuid), public.bolt_cfg_set(jsonb, uuid), public.bolt_kick(uuid), public.bolt_live(), public.bolt_status(),
   public.drivers_with_pin(), public.set_driver_pin(uuid, text), public.pin_alert_check(),
-  public.ziel_login(text, text), public.ziel_session(uuid), public.firm_invite_info(text, text), public.firm_invite_use(text, uuid), public.firm_me(), public.firm_rename(text),
+  public.ziel_login(text, text), public.ziel_session(uuid), public.firm_invite_info(text, text), public.firm_invite_use(text, uuid), public.firm_uber_set(text, uuid, boolean), public.firm_uber_delete(), public.firm_uber_status(), public.uber_access(uuid), public.uber_session(uuid), public.firm_has_uber(uuid), public.firm_me(), public.firm_rename(text),
   public.platform_firms(), public.platform_firm_invite(uuid), public.platform_firm_create(text, text),
   public.platform_firm_update(uuid, text, text, boolean) from public, anon, authenticated;
 grant execute on function public.my_firm(), public.is_admin(), public.is_platform_admin(), public.claim_admin(), public.bolt_live(), public.bolt_status(),
-  public.drivers_with_pin(), public.set_driver_pin(uuid, text), public.firm_me(), public.firm_rename(text),
+  public.drivers_with_pin(), public.set_driver_pin(uuid, text), public.firm_uber_set(text, uuid, boolean), public.firm_uber_delete(), public.firm_uber_status(), public.firm_me(), public.firm_rename(text),
   public.platform_firms(), public.platform_firm_invite(uuid), public.platform_firm_create(text, text),
   public.platform_firm_update(uuid, text, text, boolean) to authenticated;
 grant execute on function public.main_firm(), public.my_firm(), public.is_admin(), public.bolt_cfg_get(uuid), public.bolt_cfg_set(jsonb, uuid),
-  public.ziel_login(text, text), public.ziel_session(uuid), public.firm_invite_info(text, text), public.firm_invite_use(text, uuid), public.pin_alert_check() to service_role;
+  public.ziel_login(text, text), public.ziel_session(uuid), public.firm_invite_info(text, text), public.firm_invite_use(text, uuid), public.uber_access(uuid), public.uber_session(uuid), public.pin_alert_check() to service_role;
 
 commit;
