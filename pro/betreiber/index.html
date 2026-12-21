@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Firmenverwaltung</title>
 <meta name="robots" content="noindex">
-<meta name="version" content="20261222-1">
+<meta name="version" content="20261222-2">
 <meta name="theme-color" content="#232b5c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Firmen">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="../../ziel/icon-180.png">
-<link rel="icon" href="../../ziel/icon-192.png">
-<link rel="stylesheet" href="../app.css?v=20261222-1">
+<link rel="apple-touch-icon" href="../icons/firmen-180.png">
+<link rel="icon" href="../icons/firmen-192.png">
+<link rel="stylesheet" href="../app.css?v=20261222-2">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
 </head>
 <body>
 <div id="app"></div><div id="modal-root"></div><div id="toast" role="status"></div>
-<script src="../lib.js?v=20261222-1"></script>
+<script src="../lib.js?v=20261222-2"></script>
 <script>
 // Betreiber-Panel: Firmen anlegen, öffnen, sperren, einladen. Anmeldung mit dem normalen Fuhrpark-Konto.
 const sb = window.supabase.createClient(SB_URL, SB_KEY);
@@ -37,7 +37,7 @@ async function boot() {
   draw();
 }
 function loginView() {
-  $('#app').innerHTML = `<div class="login taxi on" style="width:auto;cursor:auto">${taxiSvg()}<div class="brand">${BRAND}</div><p>Anmeldung mit deinem Fuhrpark-Konto</p><form id="lf"><label class="f">E-Mail<input type="email" name="email" autocomplete="username" required></label><label class="f">Passwort<input type="password" name="pw" autocomplete="current-password" required></label><button class="btn pri block" type="submit">Anmelden</button><div class="err" style="color:#ff9d95"></div></form></div>`;
+  $('#app').innerHTML = `<div class="login">${LOGO}<div class="brand">${BRAND}</div><p>Anmeldung mit deinem Fuhrpark-Konto</p><form id="lf"><label class="f">E-Mail<input type="email" name="email" autocomplete="username" required></label><label class="f">Passwort<input type="password" name="pw" autocomplete="current-password" required></label><button class="btn pri block" type="submit">Anmelden</button><div class="err" style="color:#ff9d95"></div></form></div>`;
   onSubmit($('#lf'), 'Melde an…', async f => { const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.pw.value }); if (error) throw error; boot(); });
 }
 const isReady = f => f.chefs.length && (f.bolt || f.uber) && f.drivers && f.pins;
@@ -55,7 +55,7 @@ function draw() {
   const k = FIRMS.filter(f => !f.is_main), open = k.filter(f => f.active), todo = open.filter(f => !isReady(f));
   const say = !k.length ? 'Noch keine Kundenfirma am Stand.' : todo.length === 1 ? `${esc(todo[0].name)} ist noch nicht startklar.` : todo.length ? `${todo.length} Firmen sind noch nicht startklar.`
     : open.length ? (open.length === 1 ? 'Deine Kundenfirma ist startklar.' : `Alle ${open.length} offenen Kundenfirmen sind startklar.`) : k.length === 1 ? 'Deine Kundenfirma ist gesperrt.' : 'Alle Kundenfirmen sind gesperrt.';
-  $('#app').innerHTML = `<header class="top"><div class="brand">Firmen Pro</div><button class="btn sm pri" id="new">+ Firma</button></header>
+  $('#app').innerHTML = `<header class="top"><div class="brand">${LOGO}Firmen Pro</div><button class="btn sm pri" id="new">+ Firma</button></header>
     <section class="stand ${first ? 'first' : ''}"><div class="say">${say}</div>${CITY}<div class="rank">${FIRMS.map((f, i) => `<button class="taxi ${lamp(f)}" style="--i:${Math.min(i, 8)}" data-t="${f.id}" aria-label="${esc(f.name)}, ${state(f)[0]}">${taxiSvg(paint(f))}<span>${esc(f.name)}</span></button>`).join('')}</div></section>
     <main class="sheet" style="max-width:none"><div class="in">${FIRMS.map(f => { const [l, c] = state(f), nr = `${f.drivers} Fahrer, ${f.pins} mit PIN`; return `<button class="firm" data-f="${f.id}"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><span class="n">${esc(f.name)}</span><span class="badge ${c}">${l}</span></div>
       ${f.active && !f.is_main && !isReady(f) ? routeHtml(f) : `<div class="s" style="margin-top:4px">${nr}${f.last_seen ? '<br>Zuletzt benutzt ' + fmtRel(f.last_seen) : ''}</div>`}</button>`; }).join('')}

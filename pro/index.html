@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ziel – Fuhrpark Pro</title>
 <meta name="robots" content="noindex">
-<meta name="version" content="20261222-1">
+<meta name="version" content="20261222-2">
 <meta name="theme-color" content="#232b5c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Ziel Chef">
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="../ziel/icon-180.png">
-<link rel="icon" href="../ziel/icon-192.png">
-<link rel="stylesheet" href="app.css?v=20261222-1">
+<link rel="apple-touch-icon" href="icons/ziel-180.png">
+<link rel="icon" href="icons/ziel-192.png">
+<link rel="stylesheet" href="app.css?v=20261222-2">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
 </head>
 <body>
 <div id="app"></div><div id="modal-root"></div><div id="toast" role="status"></div>
-<script src="lib.js?v=20261222-1"></script>
+<script src="lib.js?v=20261222-2"></script>
 <script>
 // Chef-App für Kundenfirmen: Bolt verbinden, Fahrer, PINs, Live-Ansicht
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey: 'zielpro-chef' } });
@@ -73,7 +73,7 @@ function stopView(t, sub, retry) {
 }
 async function logout() { await sb.auth.signOut(); S.tab = 'live'; boot(); }
 function loginView(email = '') {
-  $('#app').innerHTML = `<div class="login taxi on" style="width:auto;cursor:auto">${taxiSvg()}<div class="brand">${BRAND}</div><p>Fahrtziele für deine Fahrer</p>
+  $('#app').innerHTML = `<div class="login">${LOGO}<div class="brand">${BRAND}</div><p>Fahrtziele für deine Fahrer</p>
     <form id="lf"><label class="f">E-Mail<input type="email" name="email" value="${esc(email)}" autocomplete="username" required></label>
     <label class="f">Passwort<input type="password" name="pw" autocomplete="current-password" required></label>
     <button class="btn pri block" type="submit">Anmelden</button><div class="err" style="color:#ff9d95"></div>
@@ -93,7 +93,7 @@ async function inviteView() {
     $('#go').onclick = () => { if (info.error === 'invite') clearInvite(); boot(); };
     return;
   }
-  $('#app').innerHTML = `<div class="login taxi on" style="width:auto;cursor:auto">${taxiSvg()}<div class="brand">${BRAND}</div><p>Zugang für <b style="color:#fff">${esc(info.name)}</b></p>
+  $('#app').innerHTML = `<div class="login">${LOGO}<div class="brand">${BRAND}</div><p>Zugang für <b style="color:#fff">${esc(info.name)}</b></p>
     <form id="cf"><label class="f">Deine E-Mail<input type="email" name="email" autocomplete="username" required></label>
     <label class="f">Passwort wählen (mind. 8 Zeichen)<input type="password" name="pw" autocomplete="new-password" minlength="8" required></label>
     <button class="btn pri block" type="submit">Zugang anlegen</button><div class="err" style="color:#ff9d95"></div></form></div>`;
@@ -111,7 +111,7 @@ async function inviteView() {
 const TABS = { live: ['Live', viewLive], fahrer: ['Fahrer', viewDrivers], zugang: ['Zugänge', viewAccess], firma: ['Firma', viewFirm] };
 const ICON = { live: '<path d="M12 21s7-6.200 7-11.500a7 7 0 1 0-14 0C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/>', fahrer: '<circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c1-4 4-6 7.500-6s6.500 2 7.500 6"/>', zugang: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>', firma: '<rect x="2.500" y="7" width="19" height="10" rx="2"/><path d="M7 12h3M14 12h3"/>' };
 function shell() {
-  $('#app').innerHTML = `<header class="top"><div class="brand">${BRAND}</div><div class="who">${esc(S.firm.name)}</div></header><main id="main"></main>
+  $('#app').innerHTML = `<header class="top"><div class="brand">${LOGO}${BRAND}</div><div class="who">${esc(S.firm.name)}</div></header><main id="main"></main>
     <nav class="bottom">${Object.entries(TABS).map(([k, [l]]) => `<button data-t="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${l}</button>`).join('')}</nav>`;
   $('nav.bottom').onclick = e => { const b = e.target.closest('[data-t]'); if (b) go(b.dataset.t); };
   go(S.tab);
