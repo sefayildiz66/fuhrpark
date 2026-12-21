@@ -35,3 +35,21 @@ function onSubmit(form, busy, fn) {
     if (b.isConnected) { b.disabled = false; b.textContent = t; }
   };
 }
+
+// Neue Version? Beim Öffnen und Zurückkehren am Server nachsehen (am Zwischenspeicher vorbei) und dann neu laden.
+// Nicht, während ein Fenster offen ist oder gerade etwas eingetippt wird.
+const pageVersion = html => (String(html).match(/<meta name="version" content="([^"]+)"/) || [])[1];
+let updAt = 0;
+async function checkUpdate() {
+  if (document.visibilityState !== 'visible' || Date.now() - updAt < 30000) return;
+  updAt = Date.now();
+  try {
+    const neu = pageVersion(await (await fetch(location.pathname, { cache: 'reload' })).text()), alt = $('meta[name=version]')?.content;
+    if (!neu || neu === alt || sessionStorage.getItem('upd') === neu) return;
+    if ($('#modal-root')?.innerHTML || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) { updAt = 0; return; }
+    sessionStorage.setItem('upd', neu); location.reload();
+  } catch {}
+}
+document.addEventListener('visibilitychange', checkUpdate);
+setInterval(checkUpdate, 60000);
+checkUpdate();
