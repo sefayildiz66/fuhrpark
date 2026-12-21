@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Firmenverwaltung</title>
 <meta name="robots" content="noindex">
-<meta name="version" content="20261221-3">
+<meta name="version" content="20261221-4">
 <meta name="theme-color" content="#16181d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="../../ziel/icon-180.png">
 <link rel="icon" href="../../ziel/icon-192.png">
-<link rel="stylesheet" href="../app.css?v=20261221">
+<link rel="stylesheet" href="../app.css?v=20261221-4">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -66,10 +66,18 @@ function firmForm(f) {
       <div class="line"><span class="s">Fahrer:</span> ${f.drivers}, davon ${f.pins} mit PIN</div><div class="line"><span class="s">Angelegt:</span> ${fmtDT(f.created_at)}</div></div>
     <form id="ef" class="card"><label class="f">Firmenname<input name="name" value="${esc(f.name)}" maxlength="120" required></label><label class="f">Notiz (nur für dich)<textarea name="note" rows="2">${esc(f.note)}</textarea></label><button class="btn pri" type="submit">Speichern</button><div class="err"></div></form>
     ${f.is_main ? '' : `<div class="card" id="ib"><h3>Einladung</h3><p class="s" style="margin:0 0 10px">${f.chefs.length ? 'Ein neuer Link hilft, wenn der Chef sein Passwort vergessen hat. Er meldet sich damit mit derselben E-Mail an.' : f.invite_until ? 'Offener Link gültig bis ' + fmtDT(f.invite_until) + '. Ein neuer Link macht den alten ungültig.' : 'Kein gültiger Link vorhanden.'}</p><button class="btn" id="inv">Neuen Link erstellen</button></div>
+      <div class="card"><h3>Zugänge eintragen</h3><p class="s" style="margin:0 0 12px">Das kann der Chef selbst in seiner App machen, oder du machst es für ihn. Gespeichert wird nur, was funktioniert.</p>
+        <details class="acc"><summary>Bolt ${f.bolt ? 'ändern' : 'verbinden'}</summary><form id="zb" autocomplete="off"><label class="f">Client-ID<input name="cid" autocapitalize="off" spellcheck="false" required></label><label class="f">Client-Secret<input name="sec" type="password" autocomplete="new-password" required></label>
+          <label class="chk"><input type="checkbox" name="ok" required> <span class="s">${esc(f.name)} hat zugestimmt, dass ich diesen Zugang eintrage.</span></label><button class="btn pri block" type="submit">Prüfen und speichern</button><div class="err"></div></form></details>
+        <details class="acc"><summary>Uber ${f.uber ? 'ändern' : 'verbinden'}</summary><form id="zu" autocomplete="off"><label class="f">Uber-Adresse<input name="org" placeholder="https://fleethub.uber.com/orgs/…" autocapitalize="off" spellcheck="false" required></label><label class="f">Cookie<textarea name="ck" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false" required></textarea></label>
+          <label class="chk" style="align-items:flex-start"><input type="checkbox" name="ok" required> <span class="s">${esc(f.name)} hat zugestimmt und weiß: Das ist keine offizielle Uber-Schnittstelle. Uber kann sie sperren oder das Konto einschränken, und das Cookie gibt vollen Zugriff auf das Uber-Fleet-Konto.</span></label><button class="btn pri block" type="submit">Prüfen und speichern</button><div class="err"></div></form></details></div>
       <button class="btn block ${f.active ? 'red' : 'pri'}" id="tg">${f.active ? 'Firma sperren' : 'Firma wieder öffnen'}</button>${f.active ? '<p class="s" style="text-align:center">Zum Löschen zuerst sperren.</p>' : '<button class="btn block red" id="del" style="margin-top:10px">Firma endgültig löschen</button>'}`}`);
   const save = active => rpc(sb, 'platform_firm_update', { p_firm: f.id, p_name: $('#ef').name.value, p_note: $('#ef').note.value, p_active: active });
   onSubmit($('#ef'), 'Speichere…', async () => { await save(f.active); closeModal(); await refresh(); toast('Gespeichert'); });
   if (f.is_main) return;
+  const access = async body => { const { data, error } = await sb.functions.invoke('betreiber-zugang', { body: { firm: f.id, ...body } }); if (error) throw error; if (data.error) throw new Error(data.error); return data; };
+  onSubmit($('#zb'), 'Prüfe bei Bolt…', async z => { const r = await access({ action: 'bolt', client_id: z.cid.value, client_secret: z.sec.value, consent: z.ok.checked }); closeModal(); await refresh(); toast('Bolt verbunden: ' + r.name); });
+  onSubmit($('#zu'), 'Prüfe bei Uber…', async z => { const r = await access({ action: 'uber', org: z.org.value, cookie: z.ck.value, consent: z.ok.checked }); closeModal(); await refresh(); toast(`Uber verbunden, ${r.total} Fahrer gefunden`); });
   $('#inv').onclick = async e => { e.target.disabled = true; try { const t = await rpc(sb, 'platform_firm_invite', { p_firm: f.id }); $('#ib').innerHTML = inviteHtml(f.name, t); refresh(); } catch (er) { toast(errMsg(er)); e.target.disabled = false; } };
   if ($('#del')) $('#del').onclick = async e => {
     if (!confirm(`${f.name} endgültig löschen?\n\nGelöscht werden: ${f.drivers} Fahrer mit PINs, das Chef-Konto und die gespeicherten Bolt- und Uber-Zugänge.\n\nDas kann nicht rückgängig gemacht werden.`)) return;

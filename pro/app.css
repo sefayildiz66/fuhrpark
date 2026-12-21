@@ -34,3 +34,4 @@ label.f input,label.f textarea,label.f select,.inp{display:block;width:100%;marg
 @media(min-width:640px){.modal-bg{align-items:center}.modal{border-radius:18px}}
 .x{border:0;background:none;font-size:28px;line-height:1;padding:4px 10px;cursor:pointer}
 #toast{position:fixed;z-index:60;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#16181d;color:#fff;padding:11px 16px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}#toast.on{opacity:1}
+.acc{border-top:1px solid var(--line);padding:12px 0}.acc summary{font-weight:650;cursor:pointer;padding:4px 0}.acc form{margin-top:12px}.acc .chk{border-top:0;margin-bottom:12px}

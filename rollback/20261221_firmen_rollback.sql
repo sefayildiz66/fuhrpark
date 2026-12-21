@@ -1,7 +1,7 @@
 -- Macht migrations/20261221_firmen.sql rückgängig. ACHTUNG: löscht alle Kundenfirmen samt deren Fahrern.
 -- YILDIZ-Daten, auch nach der Umstellung angelegte, bleiben erhalten.
 begin;
-drop function if exists public.platform_firm_delete(uuid);
+drop function if exists public.platform_firm_delete(uuid), public.operator_uber_set(uuid, text, uuid);
 delete from public.drivers where firm_id <> public.main_firm();
 delete from public.admins where firm_id <> public.main_firm();
 delete from public.pin_attempts where firm_id <> public.main_firm();
@@ -11,6 +11,7 @@ update fuhrpark_private.bolt_config c set client_secret = s.decrypted_secret fro
 delete from vault.secrets where id in (select secret_id from fuhrpark_private.bolt_config);
 delete from vault.secrets where id in (select secret_id from fuhrpark_private.uber_firm);
 drop table fuhrpark_private.uber_firm;
+drop function if exists fuhrpark_private.uber_firm_own();
 drop policy "chef drivers" on public.drivers;
 drop policy "eigene abos anlegen" on public.push_subscriptions;
 drop index public.drivers_bolt_driver_uuid_uq;
