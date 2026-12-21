@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Firmenverwaltung</title>
 <meta name="robots" content="noindex">
-<meta name="version" content="20261221-4">
-<meta name="theme-color" content="#16181d">
+<meta name="version" content="20261222-1">
+<meta name="theme-color" content="#232b5c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -14,17 +14,17 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="../../ziel/icon-180.png">
 <link rel="icon" href="../../ziel/icon-192.png">
-<link rel="stylesheet" href="../app.css?v=20261221-4">
+<link rel="stylesheet" href="../app.css?v=20261222-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
 </head>
 <body>
 <div id="app"></div><div id="modal-root"></div><div id="toast" role="status"></div>
-<script src="../lib.js?v=20261221-3"></script>
+<script src="../lib.js?v=20261222-1"></script>
 <script>
 // Betreiber-Panel: Firmen anlegen, öffnen, sperren, einladen. Anmeldung mit dem normalen Fuhrpark-Konto.
 const sb = window.supabase.createClient(SB_URL, SB_KEY);
 let FIRMS = [];
-const BRAND = 'FIRMEN <span>PRO</span>';
+const BRAND = 'Firmen Pro';
 const chefUrl = t => new URL('../' + (t ? '?einladung=' + t : ''), location.href.split(/[?#]/)[0]).href;
 
 async function boot() {
@@ -37,18 +37,32 @@ async function boot() {
   draw();
 }
 function loginView() {
-  $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>Anmeldung mit deinem Fuhrpark-Konto</p><form id="lf"><label class="f">E-Mail<input type="email" name="email" autocomplete="username" required></label><label class="f">Passwort<input type="password" name="pw" autocomplete="current-password" required></label><button class="btn pri block" type="submit">Anmelden</button><div class="err" style="color:#ff9d95"></div></form></div>`;
+  $('#app').innerHTML = `<div class="login taxi on" style="width:auto;cursor:auto">${taxiSvg()}<div class="brand">${BRAND}</div><p>Anmeldung mit deinem Fuhrpark-Konto</p><form id="lf"><label class="f">E-Mail<input type="email" name="email" autocomplete="username" required></label><label class="f">Passwort<input type="password" name="pw" autocomplete="current-password" required></label><button class="btn pri block" type="submit">Anmelden</button><div class="err" style="color:#ff9d95"></div></form></div>`;
   onSubmit($('#lf'), 'Melde an…', async f => { const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.pw.value }); if (error) throw error; boot(); });
 }
-const state = f => !f.active ? ['gesperrt', 'off'] : f.is_main ? ['eigene Firma', ''] : !f.chefs.length ? ['Einladung offen', 'wait'] : !f.bolt && !f.uber ? ['Zugang fehlt', 'wait'] : ['aktiv', ''];
+const isReady = f => f.chefs.length && (f.bolt || f.uber) && f.drivers && f.pins;
+const state = f => !f.active ? ['gesperrt', 'off'] : f.is_main ? ['eigene Firma', ''] : !f.chefs.length ? ['Einladung offen', 'wait'] : !f.bolt && !f.uber ? ['Zugang fehlt', 'wait'] : !f.drivers ? ['Fahrer fehlen', 'wait'] : !f.pins ? ['PINs fehlen', 'wait'] : ['startklar', ''];
+const lamp = f => !f.active ? 'off' : f.is_main || isReady(f) ? 'on' : 'setup';
+const paint = f => f.active ? PAINT[f.is_main ? 0 : 1 + [...f.id].reduce((n, c) => n + c.charCodeAt(0), 0) % (PAINT.length - 1)] : '#404a86';
+// Einrichtung als Strecke: Chef → Zugang → Fahrer → PINs
+function routeHtml(f) {
+  const st = [['Chef', f.chefs.length], ['Zugang', f.bolt || f.uber], ['Fahrer', f.drivers], ['PINs', f.pins]], now = st.findIndex(x => !x[1]);
+  return `<ol class="route">${st.map(([l, ok], i) => `<li class="${ok ? 'done' : i === now ? 'now' : ''}">${l}<span hidden>${ok ? ' erledigt' : ' offen'}</span></li>`).join('')}</ol>`;
+}
+const CITY = `<svg class="city" viewBox="0 0 390 150" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><g fill="#303a78"><path d="M0 150v-34h22v-12h26v20h18v-30h30v18h20v38zM128 150v-26h24v-16h16l3-20 5-60 5 60 3 20h40v-14h22v26h20v30z"/></g><g fill="none" stroke="#303a78" stroke-width="3"><circle cx="318" cy="84" r="46"/><path d="M318 38v92M272 84h92M285.500 51.500l65 65M350.500 51.500l-65 65" stroke-width="1.600"/><path d="M318 84l-24 66M318 84l24 66" stroke-width="4"/></g><g fill="#303a78"><rect x="312" y="32" width="12" height="9" rx="2"/><rect x="312" y="126" width="12" height="9" rx="2"/><rect x="266" y="80" width="12" height="9" rx="2"/><rect x="358" y="80" width="12" height="9" rx="2"/><rect x="280" y="47" width="12" height="9" rx="2"/><rect x="344" y="47" width="12" height="9" rx="2"/><rect x="280" y="112" width="12" height="9" rx="2"/><rect x="344" y="112" width="12" height="9" rx="2"/></g></svg>`;
+let first = true;
 function draw() {
-  const k = FIRMS.filter(f => !f.is_main);
-  $('#app').innerHTML = `<header class="top"><div class="brand">${BRAND}</div><button class="btn sm pri" id="new">+ Firma</button></header><main>
-    <p class="s" style="margin:0 0 12px">${k.length} ${k.length === 1 ? 'Kundenfirma' : 'Kundenfirmen'}, ${k.filter(f => f.active).length} offen</p>
-    ${FIRMS.map(f => { const [l, c] = state(f); return `<button class="item" data-f="${f.id}"><div class="row between" style="flex-wrap:nowrap"><b>${esc(f.name)}</b><span class="badge ${c}">${l}</span></div><div class="s">${f.drivers} Fahrer, ${f.pins} mit PIN${f.last_seen ? ', zuletzt benutzt ' + fmtDT(f.last_seen) : ''}</div></button>`; }).join('')}
-    ${k.length ? '' : '<div class="card s">Noch keine Kundenfirma. Mit „+ Firma“ legst du die erste an und bekommst einen Einladungslink für den Chef.</div>'}</main>`;
+  const k = FIRMS.filter(f => !f.is_main), open = k.filter(f => f.active), todo = open.filter(f => !isReady(f));
+  const say = !k.length ? 'Noch keine Kundenfirma am Stand.' : todo.length === 1 ? `${esc(todo[0].name)} ist noch nicht startklar.` : todo.length ? `${todo.length} Firmen sind noch nicht startklar.`
+    : open.length ? (open.length === 1 ? 'Deine Kundenfirma ist startklar.' : `Alle ${open.length} offenen Kundenfirmen sind startklar.`) : k.length === 1 ? 'Deine Kundenfirma ist gesperrt.' : 'Alle Kundenfirmen sind gesperrt.';
+  $('#app').innerHTML = `<header class="top"><div class="brand">Firmen Pro</div><button class="btn sm pri" id="new">+ Firma</button></header>
+    <section class="stand ${first ? 'first' : ''}"><div class="say">${say}</div>${CITY}<div class="rank">${FIRMS.map((f, i) => `<button class="taxi ${lamp(f)}" style="--i:${Math.min(i, 8)}" data-t="${f.id}" aria-label="${esc(f.name)}, ${state(f)[0]}">${taxiSvg(paint(f))}<span>${esc(f.name)}</span></button>`).join('')}</div></section>
+    <main class="sheet" style="max-width:none"><div class="in">${FIRMS.map(f => { const [l, c] = state(f), nr = `${f.drivers} Fahrer, ${f.pins} mit PIN`; return `<button class="firm" data-f="${f.id}"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><span class="n">${esc(f.name)}</span><span class="badge ${c}">${l}</span></div>
+      ${f.active && !f.is_main && !isReady(f) ? routeHtml(f) : `<div class="s" style="margin-top:4px">${nr}${f.last_seen ? '<br>Zuletzt benutzt ' + fmtRel(f.last_seen) : ''}</div>`}</button>`; }).join('')}
+    ${k.length ? '' : '<p class="s" style="padding:14px 0">Mit „+ Firma“ legst du die erste an und bekommst einen Einladungslink für den Chef.</p>'}</div></main>`;
+  first = false;
   $('#new').onclick = createForm;
-  $$('[data-f]').forEach(b => b.onclick = () => firmForm(FIRMS.find(f => f.id === b.dataset.f)));
+  $$('[data-f],[data-t]').forEach(b => b.onclick = () => firmForm(FIRMS.find(f => f.id === (b.dataset.f || b.dataset.t))));
 }
 const refresh = async () => { FIRMS = await rpc(sb, 'platform_firms'); draw(); };
 function inviteHtml(name, token) {
@@ -61,17 +75,18 @@ function createForm() {
   onSubmit($('#nf'), 'Lege an…', async f => { const name = f.name.value.trim(), r = await rpc(sb, 'platform_firm_create', { p_name: name, p_note: f.note.value }); await refresh(); body.innerHTML = `<div class="card">${inviteHtml(name, r.invite)}</div>`; });
 }
 function firmForm(f) {
-  const body = openModal(f.name, `<div class="card"><div class="row between"><div><div class="s">Firmencode</div><div class="codebox">${esc(f.code)}</div></div><span class="badge ${state(f)[1]}">${state(f)[0]}</span></div>
-      <div class="line" style="margin-top:10px"><span class="s">Chef:</span> ${f.chefs.map(esc).join(', ') || 'noch nicht angemeldet'}</div><div class="line"><span class="s">Bolt:</span> ${f.bolt ? esc(f.bolt_name || 'verbunden') : 'nicht verbunden'}</div><div class="line"><span class="s">Uber:</span> ${f.uber ? 'verbunden' : 'nicht verbunden'}</div>
-      <div class="line"><span class="s">Fahrer:</span> ${f.drivers}, davon ${f.pins} mit PIN</div><div class="line"><span class="s">Angelegt:</span> ${fmtDT(f.created_at)}</div></div>
-    <form id="ef" class="card"><label class="f">Firmenname<input name="name" value="${esc(f.name)}" maxlength="120" required></label><label class="f">Notiz (nur für dich)<textarea name="note" rows="2">${esc(f.note)}</textarea></label><button class="btn pri" type="submit">Speichern</button><div class="err"></div></form>
-    ${f.is_main ? '' : `<div class="card" id="ib"><h3>Einladung</h3><p class="s" style="margin:0 0 10px">${f.chefs.length ? 'Ein neuer Link hilft, wenn der Chef sein Passwort vergessen hat. Er meldet sich damit mit derselben E-Mail an.' : f.invite_until ? 'Offener Link gültig bis ' + fmtDT(f.invite_until) + '. Ein neuer Link macht den alten ungültig.' : 'Kein gültiger Link vorhanden.'}</p><button class="btn" id="inv">Neuen Link erstellen</button></div>
-      <div class="card"><h3>Zugänge eintragen</h3><p class="s" style="margin:0 0 12px">Das kann der Chef selbst in seiner App machen, oder du machst es für ihn. Gespeichert wird nur, was funktioniert.</p>
+  const edit = `<details class="card acc" style="border:0"><summary>Name und Notiz</summary><form id="ef"><label class="f">Firmenname<input name="name" value="${esc(f.name)}" maxlength="120" required></label><label class="f">Notiz (nur für dich)<textarea name="note" rows="2">${esc(f.note)}</textarea></label><button class="btn pri block" type="submit">Speichern</button><div class="err"></div></form></details>`;
+  const inviteCard = f.is_main ? '' : `<div class="card" id="ib"><h3>Einladung</h3><p class="s" style="margin:0 0 10px">${f.chefs.length ? 'Ein neuer Link hilft, wenn der Chef sein Passwort vergessen hat. Er meldet sich damit mit derselben E-Mail an.' : f.invite_until ? 'Offener Link gültig bis ' + fmtDT(f.invite_until) + '. Ein neuer Link macht den alten ungültig.' : 'Kein gültiger Link vorhanden.'}</p><button class="btn" id="inv">Neuen Link erstellen</button></div>`;
+  const accessCard = f.is_main ? '' : `<div class="card"><h3>Zugänge eintragen</h3><p class="s" style="margin:0 0 12px">Das kann der Chef selbst in seiner App machen, oder du machst es für ihn. Gespeichert wird nur, was funktioniert.</p>
         <details class="acc"><summary>Bolt ${f.bolt ? 'ändern' : 'verbinden'}</summary><form id="zb" autocomplete="off"><label class="f">Client-ID<input name="cid" autocapitalize="off" spellcheck="false" required></label><label class="f">Client-Secret<input name="sec" type="password" autocomplete="new-password" required></label>
           <label class="chk"><input type="checkbox" name="ok" required> <span class="s">${esc(f.name)} hat zugestimmt, dass ich diesen Zugang eintrage.</span></label><button class="btn pri block" type="submit">Prüfen und speichern</button><div class="err"></div></form></details>
         <details class="acc"><summary>Uber ${f.uber ? 'ändern' : 'verbinden'}</summary><form id="zu" autocomplete="off"><label class="f">Uber-Adresse<input name="org" placeholder="https://fleethub.uber.com/orgs/…" autocapitalize="off" spellcheck="false" required></label><label class="f">Cookie<textarea name="ck" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false" required></textarea></label>
-          <label class="chk" style="align-items:flex-start"><input type="checkbox" name="ok" required> <span class="s">${esc(f.name)} hat zugestimmt und weiß: Das ist keine offizielle Uber-Schnittstelle. Uber kann sie sperren oder das Konto einschränken, und das Cookie gibt vollen Zugriff auf das Uber-Fleet-Konto.</span></label><button class="btn pri block" type="submit">Prüfen und speichern</button><div class="err"></div></form></details></div>
-      <button class="btn block ${f.active ? 'red' : 'pri'}" id="tg">${f.active ? 'Firma sperren' : 'Firma wieder öffnen'}</button>${f.active ? '<p class="s" style="text-align:center">Zum Löschen zuerst sperren.</p>' : '<button class="btn block red" id="del" style="margin-top:10px">Firma endgültig löschen</button>'}`}`);
+          <label class="chk" style="align-items:flex-start"><input type="checkbox" name="ok" required> <span class="s">${esc(f.name)} hat zugestimmt und weiß: Das ist keine offizielle Uber-Schnittstelle. Uber kann sie sperren oder das Konto einschränken, und das Cookie gibt vollen Zugriff auf das Uber-Fleet-Konto.</span></label><button class="btn pri block" type="submit">Prüfen und speichern</button><div class="err"></div></form></details></div>`;
+  openModal(f.name, `<div class="card"><div class="row between">${plate(f.code)}<span class="badge ${state(f)[1]}">${state(f)[0]}</span></div>
+      ${f.is_main ? '' : routeHtml(f)}
+      <dl class="facts"><dt>Chef</dt><dd>${f.chefs.map(esc).join(', ') || 'noch nicht angemeldet'}</dd><dt>Bolt</dt><dd>${f.bolt ? esc(f.bolt_name || 'verbunden') : 'nicht verbunden'}</dd><dt>Uber</dt><dd>${f.uber ? 'verbunden' : 'nicht verbunden'}</dd><dt>Fahrer</dt><dd>${f.drivers}, davon ${f.pins} mit PIN</dd><dt>Angelegt</dt><dd>${fmtRel(f.created_at)}</dd>${f.note ? `<dt>Notiz</dt><dd>${esc(f.note)}</dd>` : ''}</dl></div>
+    ${f.chefs.length ? accessCard + inviteCard : inviteCard + accessCard}${edit}
+    ${f.is_main ? '' : `<button class="btn block ${f.active ? 'red' : 'pri'}" id="tg">${f.active ? 'Firma sperren' : 'Firma wieder öffnen'}</button>${f.active ? '<p class="s" style="text-align:center">Zum Löschen zuerst sperren.</p>' : '<button class="btn block red" id="del" style="margin-top:10px">Firma endgültig löschen</button>'}`}`);
   const save = active => rpc(sb, 'platform_firm_update', { p_firm: f.id, p_name: $('#ef').name.value, p_note: $('#ef').note.value, p_active: active });
   onSubmit($('#ef'), 'Speichere…', async () => { await save(f.active); closeModal(); await refresh(); toast('Gespeichert'); });
   if (f.is_main) return;

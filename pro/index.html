@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ziel – Fuhrpark Pro</title>
 <meta name="robots" content="noindex">
-<meta name="version" content="20261221-3">
-<meta name="theme-color" content="#16181d">
+<meta name="version" content="20261222-1">
+<meta name="theme-color" content="#232b5c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -14,17 +14,17 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="../ziel/icon-180.png">
 <link rel="icon" href="../ziel/icon-192.png">
-<link rel="stylesheet" href="app.css?v=20261221">
+<link rel="stylesheet" href="app.css?v=20261222-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
 </head>
 <body>
 <div id="app"></div><div id="modal-root"></div><div id="toast" role="status"></div>
-<script src="lib.js?v=20261221-3"></script>
+<script src="lib.js?v=20261222-1"></script>
 <script>
 // Chef-App für Kundenfirmen: Bolt verbinden, Fahrer, PINs, Live-Ansicht
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey: 'zielpro-chef' } });
 const S = { firm: null, drivers: [], pins: new Set(), bolt: null, uber: null, tab: 'live', timer: null, utimer: null };
-const BRAND = 'ZIEL <span>PRO</span>';
+const BRAND = 'Ziel Pro';
 const driverUrl = () => new URL('fahrer/?f=' + S.firm.code, location.href.split(/[?#]/)[0]).href;
 const inviteToken = () => new URLSearchParams(location.search).get('einladung') || '';
 const clearInvite = () => history.replaceState(null, '', location.pathname);
@@ -73,7 +73,7 @@ function stopView(t, sub, retry) {
 }
 async function logout() { await sb.auth.signOut(); S.tab = 'live'; boot(); }
 function loginView(email = '') {
-  $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>Fahrtziele für deine Fahrer</p>
+  $('#app').innerHTML = `<div class="login taxi on" style="width:auto;cursor:auto">${taxiSvg()}<div class="brand">${BRAND}</div><p>Fahrtziele für deine Fahrer</p>
     <form id="lf"><label class="f">E-Mail<input type="email" name="email" value="${esc(email)}" autocomplete="username" required></label>
     <label class="f">Passwort<input type="password" name="pw" autocomplete="current-password" required></label>
     <button class="btn pri block" type="submit">Anmelden</button><div class="err" style="color:#ff9d95"></div>
@@ -93,7 +93,7 @@ async function inviteView() {
     $('#go').onclick = () => { if (info.error === 'invite') clearInvite(); boot(); };
     return;
   }
-  $('#app').innerHTML = `<div class="login"><div class="brand">${BRAND}</div><p>Zugang für <b style="color:#fff">${esc(info.name)}</b></p>
+  $('#app').innerHTML = `<div class="login taxi on" style="width:auto;cursor:auto">${taxiSvg()}<div class="brand">${BRAND}</div><p>Zugang für <b style="color:#fff">${esc(info.name)}</b></p>
     <form id="cf"><label class="f">Deine E-Mail<input type="email" name="email" autocomplete="username" required></label>
     <label class="f">Passwort wählen (mind. 8 Zeichen)<input type="password" name="pw" autocomplete="new-password" minlength="8" required></label>
     <button class="btn pri block" type="submit">Zugang anlegen</button><div class="err" style="color:#ff9d95"></div></form></div>`;
@@ -109,9 +109,10 @@ async function inviteView() {
 
 // ---------- Rahmen ----------
 const TABS = { live: ['Live', viewLive], fahrer: ['Fahrer', viewDrivers], zugang: ['Zugänge', viewAccess], firma: ['Firma', viewFirm] };
+const ICON = { live: '<path d="M12 21s7-6.200 7-11.500a7 7 0 1 0-14 0C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/>', fahrer: '<circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c1-4 4-6 7.500-6s6.500 2 7.500 6"/>', zugang: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>', firma: '<rect x="2.500" y="7" width="19" height="10" rx="2"/><path d="M7 12h3M14 12h3"/>' };
 function shell() {
   $('#app').innerHTML = `<header class="top"><div class="brand">${BRAND}</div><div class="who">${esc(S.firm.name)}</div></header><main id="main"></main>
-    <nav class="bottom">${Object.entries(TABS).map(([k, [l]]) => `<button data-t="${k}">${l}</button>`).join('')}</nav>`;
+    <nav class="bottom">${Object.entries(TABS).map(([k, [l]]) => `<button data-t="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${l}</button>`).join('')}</nav>`;
   $('nav.bottom').onclick = e => { const b = e.target.closest('[data-t]'); if (b) go(b.dataset.t); };
   go(S.tab);
 }
@@ -139,7 +140,7 @@ async function uberTick() {
       const on = r.drivers.filter(x => x.online).map(x => ({ ...x, name: S.drivers.find(d => sameName(d.name, x.name))?.name || x.name })).sort((a, b) => !!b.trip - !!a.trip || byName(a, b));
       box.innerHTML = `<div class="card"><div class="row between"><h3 style="margin:0">Uber live</h3><span class="s">${new Date(r.at).toLocaleTimeString('de-AT')}</span></div>
         <div class="s" style="margin:2px 0 8px">${on.length} online, ${on.filter(x => x.trip).length} im Auftrag</div>
-        ${on.map(x => `<div class="line"><b>${esc(x.name)}</b> <span class="s">${x.trip ? esc(UACT[x.activity] || 'im Auftrag') : 'wartet'}</span>${x.trip ? `<div>→ ${esc(x.to || 'Ziel noch unbekannt')}</div>${x.from ? `<div class="s">von ${esc(x.from)}</div>` : ''}` : ''}</div>`).join('') || '<div class="s">Gerade ist niemand online.</div>'}</div>`;
+        ${on.map(x => `<div class="line"><b>${esc(x.name)}</b> <span class="s">${x.trip ? esc(UACT[x.activity] || 'im Auftrag') : 'wartet'}</span>${x.trip ? tripHtml(x.from, x.to) : ''}</div>`).join('') || '<div class="s">Gerade ist niemand online.</div>'}</div>`;
     }
   } catch (e) { if (box.isConnected) box.innerHTML = `<div class="card bad">${esc(errMsg(e))}</div>`; }
   if (box.isConnected) S.utimer = setTimeout(uberTick, 15000);
@@ -155,7 +156,7 @@ async function tick() {
     box.innerHTML = `<div class="card"><div class="row between"><h3 style="margin:0">Bolt live</h3><span class="s ${old ? 'warn' : ''}">${r.at ? (old ? 'Stand ' : '') + new Date(r.at).toLocaleTimeString('de-AT') : ''}</span></div>
       <div class="s" style="margin:2px 0 8px">${list.length} online, ${list.filter(x => x.order).length} im Auftrag</div>
       ${list.map(x => { const st = x.order?.stops || [], to = st.filter(s => s.type === 'dropoff').pop(), fr = st.find(s => s.type === 'pickup'), p = x.order?.price?.amount;
-        return `<div class="line"><b>${esc(x.name)}</b> <span class="s">${x.order ? 'im Auftrag' : esc(LBL[x.state] || x.state || '')}</span>${x.order ? `<div>→ ${esc(to?.address || 'Ziel noch unbekannt')}${p != null ? ` <b class="ok">${Number(p).toLocaleString('de-AT', { style: 'currency', currency: 'EUR' })}</b>` : ''}</div>${fr?.address ? `<div class="s">von ${esc(fr.address)}</div>` : ''}` : ''}</div>`; }).join('') || `<div class="s">${r.at ? 'Gerade ist niemand online.' : 'Erste Daten kommen in wenigen Sekunden.'}</div>`}</div>`;
+        return `<div class="line"><b>${esc(x.name)}</b> <span class="s">${x.order ? 'im Auftrag' : esc(LBL[x.state] || x.state || '')}</span>${x.order ? tripHtml(fr?.address, to?.address, p) : ''}</div>`; }).join('') || `<div class="s">${r.at ? 'Gerade ist niemand online.' : 'Erste Daten kommen in wenigen Sekunden.'}</div>`}</div>`;
   } catch (e) { if (box.isConnected) box.innerHTML = `<div class="card bad">${esc(errMsg(e))}</div>`; }
   if (box.isConnected) S.timer = setTimeout(tick, 5000);
 }
@@ -267,7 +268,7 @@ function viewAccess(m) {
 async function viewFirm(m) {
   const { data: { user } } = await sb.auth.getUser();
   m.innerHTML = `<h2>Firma</h2><form class="card" id="ff"><label class="f">Firmenname<input name="name" value="${esc(S.firm.name)}" maxlength="120" required></label><button class="btn pri" type="submit">Speichern</button><div class="err"></div></form>
-    <div class="card"><h3>Fahrer-App</h3><div class="s">Firmencode</div><div class="codebox">${esc(S.firm.code)}</div><div class="link">${esc(driverUrl())}</div><button class="btn" id="cl">Link kopieren</button></div>
+    <div class="card"><h3>Fahrer-App</h3><div class="s" style="margin-bottom:8px">Firmencode, zum Kopieren antippen</div>${plate(S.firm.code)}<div class="link">${esc(driverUrl())}</div><button class="btn" id="cl">Link kopieren</button></div>
     <div class="card"><h3>Konto</h3><p class="s" style="margin:0 0 10px">${esc(user?.email)}</p><button class="btn" id="lo">Abmelden</button></div>`;
   onSubmit($('#ff'), 'Speichere…', async f => { await rpc(sb, 'firm_rename', { p_name: f.name.value }); S.firm.name = f.name.value.trim(); $('.who').textContent = S.firm.name; toast('Gespeichert'); });
   $('#cl').onclick = () => copy(driverUrl()); $('#lo').onclick = logout;

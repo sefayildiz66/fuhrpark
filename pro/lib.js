@@ -23,6 +23,22 @@ function openModal(title, html) {
 async function copy(t) { try { await navigator.clipboard.writeText(t); toast('Kopiert'); } catch { prompt('Bitte kopieren:', t); } }
 const waLink = (text, phone) => `https://wa.me/${String(phone || '').replace(/\D/g, '').replace(/^0(?=[1-9])/, '43')}?text=${encodeURIComponent(text)}`;
 const fmtDT = t => t ? new Date(t).toLocaleString('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–';
+// Taxi von der Seite; Farbe je Firma, Dachlampe über die CSS-Klasse (on, setup, off)
+const PAINT = ['#eef0f8', '#cfd4e6', '#e0cfa9', '#97a3d6', '#b7c7c4'];
+function taxiSvg(c = PAINT[0]) {
+  return `<svg viewBox="0 0 120 62" aria-hidden="true"><defs><radialGradient id="lg"><stop offset="0" stop-color="#ffc72c" stop-opacity=".55"/><stop offset="1" stop-color="#ffc72c" stop-opacity="0"/></radialGradient></defs>
+    <ellipse class="glow" cx="61" cy="10" rx="36" ry="24" fill="url(#lg)"/><rect class="sign" x="48" y="4" width="26" height="11" rx="2.5"/><text class="signt" x="61" y="12.4" text-anchor="middle" font-size="8.6" font-weight="700" font-family="Barlow,sans-serif">TAXI</text>
+    <path d="M4 49V40q0-7 8-9l17-3q11-13 26-13h14q15 0 25 13l14 3q8 2 8 10v8z" fill="${c}"/><path d="M35 28q8-9 20-9h3v9zM62 19h7q10 0 18 9H62z" fill="#28316a"/><path d="M60 30v17M66 34h6M38 34h6" stroke="#28316a" stroke-opacity=".35" stroke-width="1.6" stroke-linecap="round"/><path d="M112 36h4v5h-5z" fill="#ffe9a8"/><path d="M4 37h4v5H4z" fill="#d6453a"/>
+    <g fill="#0d1130"><circle cx="28" cy="49" r="10"/><circle cx="92" cy="49" r="10"/></g><g fill="#8a92c0"><circle cx="28" cy="49" r="4.5"/><circle cx="92" cy="49" r="4.5"/></g></svg>`;
+}
+const plate = code => `<button type="button" class="plate" data-copy="${esc(code)}" aria-label="Firmencode ${esc(code)} kopieren"><span>${esc(code.slice(0, 3))}</span><span>${esc(code.slice(3))}</span></button>`;
+document.addEventListener('click', e => { const b = e.target.closest('[data-copy]'); if (b) copy(b.dataset.copy); });
+// „heute, 00:30“ statt vollem Datum
+function fmtRel(t) {
+  const d = new Date(t), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()), n = Math.round((day(new Date()) - day(d)) / 864e5);
+  return (n === 0 ? 'heute' : n === 1 ? 'gestern' : 'am ' + d.toLocaleDateString('de-AT', { day: 'numeric', month: 'long' })) + ', ' + d.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' });
+}
+const tripHtml = (from, to, price) => `<div class="trip">${from ? `<i></i><div class="s">${esc(from)}</div>` : ''}<i class="to"></i><div><b>${esc(to || 'Ziel noch unbekannt')}</b>${price != null ? ` <b class="ok" style="white-space:nowrap">${Number(price).toLocaleString('de-AT', { style: 'currency', currency: 'EUR' })}</b>` : ''}</div></div>`;
 // Datenbankaufruf: Fehler werden geworfen
 async function rpc(sb, fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
 // Formular absenden: Knopf sperren, Fehler unter dem Formular zeigen
