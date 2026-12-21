@@ -4,7 +4,7 @@
 -- Strafen, Fahrzeuge, Zuteilungen, Dokumente, Abrechnung, Uber, 40100 und myPOS bleiben damit für Kundenfirmen gesperrt.
 -- Kundenfirmen laufen ausschließlich über public.my_firm().
 -- Uber: jede Kundenfirma hat ihre eigene Verbindung in fuhrpark_private.uber_firm; die von YILDIZ bleibt unverändert in uber_config.
-begin;
+set local lock_timeout = '5s';
 
 -- ---------- Sicherung der betroffenen Daten ----------
 create schema backup_20261221;
@@ -505,4 +505,3 @@ grant execute on function public.my_firm(), public.is_admin(), public.is_platfor
 grant execute on function public.main_firm(), public.my_firm(), public.is_admin(), public.bolt_cfg_get(uuid), public.bolt_cfg_set(jsonb, uuid),
   public.ziel_login(text, text), public.ziel_session(uuid), public.firm_invite_info(text, text), public.firm_invite_use(text, uuid), public.uber_access(uuid), public.uber_session(uuid), public.pin_alert_check() to service_role;
 
-commit;
