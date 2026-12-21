@@ -219,7 +219,7 @@ function shapeOrder(o: any) {
 // ---------- Fahrer-Abgleich ----------
 const digits = (s: unknown) => String(s ?? "").replace(/\D/g, "");
 const phoneKey = (s: unknown) => { const d = digits(s); return d.length >= 8 ? d.slice(-9) : ""; };
-const fold = (s: unknown) => String(s ?? "").toLocaleUpperCase("tr").normalize("NFD").replace(/[̀-ͯ]/g, "")
+const fold = (s: unknown) => String(s ?? "").toLocaleUpperCase("tr").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/İ/g, "I").replace(/[^A-Z ]/g, " ").replace(/\s+/g, " ").trim();
 const nameKey = (s: unknown) => fold(s).split(" ").filter(Boolean).sort().join(" ");
 
