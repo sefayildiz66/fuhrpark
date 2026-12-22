@@ -9,17 +9,17 @@
   "theme_color": "#2b1038",
   "icons": [
     {
-      "src": "../icons/firmen-192.png?v=3",
+      "src": "../icons/firmen-192.png?v=4",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "../icons/firmen-512.png?v=3",
+      "src": "../icons/firmen-512.png?v=4",
       "sizes": "512x512",
       "type": "image/png"
     },
     {
-      "src": "../icons/firmen-maskable-512.png?v=3",
+      "src": "../icons/firmen-maskable-512.png?v=4",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
