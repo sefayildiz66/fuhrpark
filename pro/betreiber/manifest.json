@@ -1,6 +1,6 @@
 {
-  "name": "Firmenverwaltung",
-  "short_name": "Firmen",
+  "name": "Firmen Zielradar",
+  "short_name": "Zielradar",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

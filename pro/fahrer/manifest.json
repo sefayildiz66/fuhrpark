@@ -1,6 +1,6 @@
 {
-  "name": "Ziel – Fuhrpark Pro",
-  "short_name": "Ziel",
+  "name": "Zielradar",
+  "short_name": "Zielradar",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,6 +1,6 @@
 {
-  "name": "Fuhrpark Pro – Ziel",
-  "short_name": "Ziel Chef",
+  "name": "Zielradar – Chef",
+  "short_name": "Radar Chef",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

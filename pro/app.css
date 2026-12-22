@@ -13,7 +13,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 b,h1,h2,h3{font-weight:700}
 h2{font-size:26px;line-height:1.15;margin:4px 0 16px;letter-spacing:-.2px}h3{font-size:19px;line-height:1.25;margin:0 0 8px}
 header.top{position:sticky;top:0;z-index:5;background:var(--night);color:#fff;padding:calc(env(safe-area-inset-top) + 12px) 18px 12px;display:flex;align-items:center;justify-content:space-between;gap:12px}
-.brand{font-weight:700;font-size:24px;letter-spacing:-.2px;white-space:nowrap}
+.brand{font-weight:700;font-size:clamp(19px,5.9vw,24px);letter-spacing:-.2px;white-space:nowrap}
 .brand{display:flex;align-items:center;gap:10px}.logo{width:36px;height:36px;border-radius:22.5%;flex:none}
 .who{color:#dfcbe0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 main{max-width:720px;margin:0 auto;padding:20px 16px calc(104px + env(safe-area-inset-bottom))}

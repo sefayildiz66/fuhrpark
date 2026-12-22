@@ -3,28 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Ziel – Fuhrpark Pro</title>
+<title>Zielradar</title>
 <meta name="robots" content="noindex">
-<meta name="version" content="20261222-5">
+<meta name="version" content="20261222-6">
 <meta name="theme-color" content="#2b1038">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="apple-mobile-web-app-title" content="Ziel Chef">
+<meta name="apple-mobile-web-app-title" content="Radar Chef">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/ziel-180.png?v=5">
 <link rel="icon" href="icons/ziel-192.png?v=5">
-<link rel="stylesheet" href="app.css?v=20261222-5">
+<link rel="stylesheet" href="app.css?v=20261222-6">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js" integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV" crossorigin="anonymous"></script>
 </head>
 <body>
 <div id="app"></div><div id="modal-root"></div><div id="toast" role="status"></div>
-<script src="lib.js?v=20261222-5"></script>
+<script src="lib.js?v=20261222-6"></script>
 <script>
 // Chef-App für Kundenfirmen: Bolt verbinden, Fahrer, PINs, Live-Ansicht
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey: 'zielpro-chef' } });
 const S = { firm: null, drivers: [], pins: new Set(), bolt: null, uber: null, tab: 'live', timer: null, utimer: null };
-const BRAND = 'Ziel Pro';
+const BRAND = 'Zielradar';
 const driverUrl = () => new URL('fahrer/?f=' + S.firm.code, location.href.split(/[?#]/)[0]).href;
 const inviteToken = () => new URLSearchParams(location.search).get('einladung') || '';
 const clearInvite = () => history.replaceState(null, '', location.pathname);
@@ -194,7 +194,7 @@ async function importForm(src) {
   });
 }
 const randomPin = () => String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
-const driverMsg = pin => `Hallo! Hier ist deine Ziel-App von ${S.firm.name}:\n${driverUrl()}\n\nDeine PIN: ${pin}\n\nLink öffnen, dann:\niPhone (Safari): Teilen → „Zum Home-Bildschirm“\nAndroid (Chrome): ⋮ → „Zum Startbildschirm hinzufügen“`;
+const driverMsg = pin => `Hallo! Hier ist deine App „Zielradar“ von ${S.firm.name}:\n${driverUrl()}\n\nDeine PIN: ${pin}\n\nLink öffnen, dann:\niPhone (Safari): Teilen → „Zum Home-Bildschirm“\nAndroid (Chrome): ⋮ → „Zum Startbildschirm hinzufügen“`;
 function driverForm(d) {
   const body = openModal(d.id ? d.name : 'Neuer Fahrer', `<form id="df" class="card"><label class="f">Name<input name="name" value="${esc(d.name)}" required></label>${hasUber() ? '<p class="s" style="margin:-6px 0 12px">Der Name muss gleich sein wie bei Uber, sonst findet die App die Uber-Fahrt nicht.</p>' : ''}<label class="f">Telefon<input name="phone" type="tel" value="${esc(d.phone)}"></label>
       ${hasBolt() ? '<label class="f">Bolt-Konto<select name="bolt" disabled><option>Lade…</option></select></label>' : ''}
