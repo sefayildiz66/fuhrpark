@@ -6,6 +6,11 @@ const minus = c => (c > 0 ? '− ' : '') + eur(c);
 const tag = (w, n) => { const d = new Date(w + 'T12:00:00'); d.setDate(d.getDate() + n); return d; };
 const kurz = d => d.toLocaleDateString('de-AT', { day: 'numeric', month: 'numeric' });
 const woche = w => `${kurz(tag(w, 0))} bis ${kurz(tag(w, 6))}${tag(w, 6).getFullYear()}`;
+const QUELLE = { uber: 'Uber', bolt: 'Bolt', mypos: 'myPOS', pauschal: 'Privatfahrten' };
+const proz = n => String(n).replace('.', ',') + ' %';
+const voll = c => c % 100 ? eur(c) : (c / 100).toLocaleString('de-AT').replace(/\s/g, '.') + ' €';
+const prozText = f => `${proz(f.prozent)} vom Umsatz über ${voll(f.grenze)}`;
+const prozInfo = (f, r) => `${f.quellen.map(k => QUELLE[k]).join(' + ')}: ${eur(r.basis)}, ` + (r.ueber ? `darüber ${eur(r.ueber)}` : 'Grenze nicht erreicht');
 const ART = { mypos: 'myPOS', pauschal: 'Privatfahrt', ticket: 'Flughafen-Ticket' };
 const cent = s => { const t = String(s).trim().replace(/[€\s]/g, ''); const n = t.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t; return /^\d+(\.\d{1,2})?$/.test(n) ? Math.round(Number(n) * 100) : NaN; };
 const komma = c => (c / 100).toFixed(2).replace('.', ',');
@@ -16,13 +21,15 @@ const start = () => ({
 });
 let D; try { D = JSON.parse(localStorage.getItem(KEY)) || start(); } catch { D = start(); }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch {} };
+// Ältere gespeicherte Demo ohne Prozent-Regel ergänzen
+D.fahrer.forEach(f => { if (!f.quellen) { const n = FAHRER.find(x => x.id === f.id); f.grenze = n.grenze; f.prozent = n.prozent; f.quellen = [...n.quellen]; } });
 const V = { tab: 'woche', week: WOCHEN[0], fahrer: null };
 
 function rechne(f, week = V.week) {
   const [uNet, uBar, preis, bBar, maut, tip, uMaut] = PLATTFORM[week][f.id];
   const uber = { netto: uNet, bar: uBar, maut: uMaut }, bolt = { fahrpreis: preis, bar: bBar, maut, tip };
   const eintraege = D.eintraege.filter(e => e.week === week && e.fahrer === f.id);
-  return { uber, bolt, eintraege, ...abrechnen({ uber, bolt, eintraege, auto: f.auto }, PROVISION) };
+  return { uber, bolt, eintraege, ...abrechnen({ uber, bolt, eintraege, auto: f.auto, grenze: f.grenze, prozent: f.prozent, quellen: f.quellen }, PROVISION) };
 }
 const richtung = c => c > 0 ? 'bekommt' : c < 0 ? 'zahlt dir' : 'ausgeglichen';
 const bez = f => !!D.bezahlt[V.week + f.id];
@@ -43,7 +50,7 @@ function render(oben = true) {
 
 // ---------- Woche ----------
 const zahl = c => c ? eur(c).replace(' €', '') : '–';
-const SPALTEN = [['Uber', r => r.uberErg], ['Bolt', r => r.boltErg], ['Maut', r => r.maut, 'maut'], ['myPOS', r => r.mypos], ['Privat', r => r.pauschal], ['Tickets', r => r.tickets], ['Zusammen', r => r.zusammen, 'zus'], ['Auto', r => -r.auto]];
+const SPALTEN = [['Uber', r => r.uberErg], ['Bolt', r => r.boltErg], ['Maut', r => r.maut, 'maut'], ['myPOS', r => r.mypos], ['Privat', r => r.pauschal], ['Tickets', r => r.tickets], ['Zusammen', r => r.zusammen, 'zus'], ['Auto', r => -r.auto], ['Prozent', r => -r.anteil]];
 function tabelle(L, sum) {
   const sp = f => SPALTEN.map(([, g, c]) => `<td class="${c || ''}">${zahl(f(g))}</td>`).join(''), farbe = c => c < 0 ? 'bad' : 'ok';
   return `<div class="tab" tabindex="0" role="region" aria-label="Abrechnung als Tabelle"><table><thead><tr><th scope="col">Fahrer</th>${SPALTEN.map(([t, , c]) => `<th scope="col" class="${c || ''}">${t}</th>`).join('')}<th scope="col">Ergebnis</th></tr></thead>
@@ -56,7 +63,7 @@ function htmlWoche() {
   const L = D.fahrer.map(f => ({ f, r: rechne(f) })), i = WOCHEN.indexOf(V.week), sum = g => L.reduce((a, x) => a + g(x.r), 0);
   return `<section class="top2"><div><div class="week"><button id="alt" aria-label="Woche davor" ${i === WOCHEN.length - 1 ? 'disabled' : ''}>${ICON.l}</button><span>${woche(V.week)}</span><button id="neu" aria-label="Woche danach" ${i === 0 ? 'disabled' : ''}>${ICON.r}</button></div>
     <div class="meter"><div class="l">Du zahlst den Fahrern</div><div class="v">${eur(sum(r => Math.max(r.auszahlung, 0)))}</div>
-      <div class="sub"><span>Fahrer zahlen dir<b>${eur(sum(r => Math.max(-r.auszahlung, 0)))}</b></span><span>Autopauschalen<b>${eur(sum(r => r.auto))}</b></span></div></div></div></section>
+      <div class="sub"><span>Fahrer zahlen dir<b>${eur(sum(r => Math.max(-r.auszahlung, 0)))}</b></span><span>Autopauschalen<b>${eur(sum(r => r.auto))}</b></span><span>Dein Anteil in Prozent<b>${eur(sum(r => r.anteil))}</b></span></div></div></div></section>
     <main class="pull">${tabelle(L, sum)}
       <button class="btn block" id="pdf">PDF für alle Fahrer</button>
       <p class="s">Alle Fahrer und Beträge sind erfunden. Tippe auf einen Fahrer, um die Rechnung zu sehen.</p></main>`;
@@ -81,7 +88,7 @@ function viewFahrer() {
         ${li('Uber Netto-Umsatz', 'kommt automatisch', eur(r.uber.netto))}${li('💸 Bar bei Uber', '', minus(r.uber.bar), 'neben')}${li('Uber Ergebnis', '', eur(r.uberErg), 'erg')}
         ${li('Bolt Netto-Umsatz', 'kommt automatisch', eur(r.boltNet))}${li('💸 Bar bei Bolt', '', minus(b.bar), 'neben')}${li('Bolt Ergebnis', '', eur(r.boltErg), 'erg')}
         ${li('myPOS', '', plus(r.mypos))}${li('Privatfahrten', '', plus(r.pauschal))}${li('Flughafen-Tickets', '', plus(r.tickets))}
-        ${li('Zusammen', '', eur(r.zusammen), 'sum')}${li('🚕 Autopauschale', '', minus(r.auto))}${li(a >= 0 ? 'Fahrer bekommt' : 'Fahrer zahlt', '', eur(Math.abs(a)), 'sum')}</ul>
+        ${li('Zusammen', '', eur(r.zusammen), 'sum')}${li('🚕 Autopauschale', '', minus(r.auto))}${f.prozent ? li(prozText(f), prozInfo(f, r), minus(r.anteil)) : ''}${li(a >= 0 ? 'Fahrer bekommt' : 'Fahrer zahlt', '', eur(Math.abs(a)), 'sum')}</ul>
         ${r.pauschalBar ? `<p class="s" style="margin:10px 0 0">${eur(r.pauschalBar)} aus Privatfahrten hat der Fahrer selbst bar kassiert. Das Geld hat er schon, deshalb wird es nicht dazugerechnet.</p>` : ''}</div>
       <div class="card"><h3>Mautgebühren</h3><ul class="calc">${li('Uber', '', eur(r.mautUber))}${li('Bolt', '', eur(r.mautBolt))}${li('Maut gesamt', '', eur(r.maut), 'sum')}${li('Davon die Hälfte', '', eur(Math.round(r.maut / 2)))}</ul>
         <p class="s" style="margin:8px 0 0">Schon im Netto-Umsatz enthalten, wird nicht noch einmal dazugerechnet.</p></div>
@@ -113,12 +120,33 @@ function neuerEintrag(f) {
 
 // ---------- Einstellungen ----------
 function htmlRegeln() {
-  return `<main><h2>Einstellungen</h2><div class="card"><h3>Autopauschale pro Woche</h3>${D.fahrer.map((f, i) => `<label class="auto"><span>${esc(f.name)}</span><span class="eu"><input class="inp" data-p="${i}" inputmode="decimal" value="${komma(f.auto)}"> €</span></label>`).join('')}</div>
+  return `<main><h2>Einstellungen</h2><p class="s">Tippe auf einen Fahrer, um Autopauschale und Prozent zu ändern.</p>
+    <div class="card">${D.fahrer.map(f => `<button class="regel" data-r="${f.id}"><span><b>${esc(f.name)}</b><span class="src">Autopauschale ${voll(f.auto)}<br>${f.prozent ? prozText(f) : 'ohne Prozent'}</span></span><span class="aend">Ändern</span></button>`).join('')}</div>
     <button class="btn block" id="reset">Demo zurücksetzen</button></main>`;
 }
+function regelForm(f) {
+  const an = f.prozent > 0;
+  const m = openModal(f.name, `<form id="rf" autocomplete="off"><label class="f">Autopauschale pro Woche in €<input name="auto" inputmode="decimal" value="${komma(f.auto)}" required></label>
+    <label class="chk"><input type="checkbox" name="an" ${an ? 'checked' : ''}> <b>Prozent ab einer Umsatzgrenze</b></label>
+    <div id="pz"><div class="two"><label class="f">Ab wie viel €?<input name="grenze" inputmode="decimal" value="${komma(an ? f.grenze : 120000)}"></label><label class="f">Wie viel Prozent?<input name="prozent" inputmode="decimal" value="${String(an ? f.prozent : 10).replace('.', ',')}"></label></div>
+      <fieldset class="qu"><legend>Welcher Umsatz zählt?</legend>${Object.entries(QUELLE).map(([k, t]) => `<label class="chk"><input type="checkbox" name="q" value="${k}" ${f.quellen.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}</fieldset><p class="s" id="bsp" aria-live="polite"></p></div>
+    <button class="btn pri block" type="submit">Speichern</button><div class="err"></div></form>`), z = $('#rf', m);
+  const lies = () => { const p = Number(z.prozent.value.trim().replace(',', '.')); return { auto: cent(z.auto.value), grenze: cent(z.grenze.value), prozent: p > 0 && p <= 100 ? Math.round(p * 100) / 100 : NaN, quellen: $$('[name=q]:checked', z).map(i => i.value) }; };
+  const zeig = () => { const w = lies(); $('#pz', m).hidden = !z.an.checked; $('#bsp', m).textContent = w.grenze >= 0 && w.prozent > 0 ? `Beispiel: Bei ${voll(w.grenze + 30000)} Umsatz sind ${voll(30000)} über der Grenze. Davon ${proz(w.prozent)} sind ${eur(Math.round(300 * w.prozent))} für dich.` : ''; };
+  z.oninput = zeig; zeig();
+  onSubmit(z, 'Speichert…', async () => {
+    const w = lies(); if (Number.isNaN(w.auto)) throw new Error('Bitte die Autopauschale prüfen');
+    if (z.an.checked) {
+      if (Number.isNaN(w.grenze)) throw new Error('Bitte die Umsatzgrenze prüfen');
+      if (Number.isNaN(w.prozent)) throw new Error('Bitte den Prozentsatz prüfen, zum Beispiel 10');
+      if (!w.quellen.length) throw new Error('Bitte mindestens einen Umsatz auswählen');
+      Object.assign(f, w);
+    } else Object.assign(f, { auto: w.auto, grenze: 0, prozent: 0 });
+    save(); closeModal(); render(false); toast('Gespeichert');
+  });
+}
 function bindRegeln() {
-  const feld = (el, lesen, setzen, alt) => el.onchange = () => { const v = lesen(el.value); if (Number.isNaN(v)) { el.value = alt(); return toast('Dieser Wert geht nicht'); } setzen(v); save(); el.value = alt(); toast('Gespeichert'); };
-  $$('[data-p]').forEach(x => { const f = D.fahrer[x.dataset.p]; feld(x, cent, v => f.auto = v, () => komma(f.auto)); });
+  $$('[data-r]').forEach(b => b.onclick = () => regelForm(D.fahrer.find(f => f.id === b.dataset.r)));
   $('#reset').onclick = () => { if (!confirm('Alle Änderungen in der Demo löschen?')) return; D = start(); save(); V.week = WOCHEN[0]; V.tab = 'woche'; render(); toast('Demo zurückgesetzt'); };
 }
 
@@ -136,7 +164,7 @@ function pdfDoc(liste) {
       { text: `${f.name}, ${woche(V.week)}`, fontSize: 13, margin: [0, 0, 0, 14] },
       { table: { widths: ['*', 'auto'], body: [z('Uber Netto-Umsatz', eur(r.uber.netto)), z('Bar bei Uber', minus(r.uber.bar)), z('Uber Ergebnis', eur(r.uberErg), S),
         z('Bolt Netto-Umsatz', eur(r.boltNet)), z('Bar bei Bolt', minus(r.bolt.bar)), z('Bolt Ergebnis', eur(r.boltErg), S),
-        z('myPOS', plus(r.mypos)), z('Privatfahrten', plus(r.pauschal)), z('Flughafen-Tickets', plus(r.tickets)), z('Zusammen', eur(r.zusammen), S), z('Autopauschale', minus(r.auto)),
+        z('myPOS', plus(r.mypos)), z('Privatfahrten', plus(r.pauschal)), z('Flughafen-Tickets', plus(r.tickets)), z('Zusammen', eur(r.zusammen), S), z('Autopauschale', minus(r.auto)), ...(f.prozent ? [z(`${prozText(f)}\n${prozInfo(f, r)}`, minus(r.anteil))] : []),
         z(a >= 0 ? 'Auszahlung an den Fahrer' : 'Fahrer zahlt an die Firma', eur(Math.abs(a)), { bold: true, fontSize: 14, fillColor: '#2b1038', color: '#ffffff' })] },
         layout: { hLineWidth: () => .5, vLineWidth: () => 0, hLineColor: () => '#dccad6', paddingTop: () => 7, paddingBottom: () => 7, paddingLeft: () => 8, paddingRight: () => 8 } },
       { text: `Mautgebühren gesamt: ${eur(r.maut)} (Uber ${eur(r.mautUber)}, Bolt ${eur(r.mautBolt)}). Im Netto-Umsatz schon enthalten.`, margin: [8, 12, 0, 0] },

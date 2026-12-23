@@ -32,7 +32,6 @@ header.top .who{color:#fff;font-weight:700;font-size:20px;flex:1}
 @media(max-width:360px){.seg.c3{grid-template-columns:1fr}}
 .seg.c2{grid-template-columns:1fr 1fr}.seg[hidden]{display:none}
 .calc .neben{border-top:0;padding-top:0;color:var(--mut)}.calc .erg{border-top:0;margin:0 -10px 6px;padding:8px 10px;background:#f8edf3;border-radius:10px;font-weight:700}.calc .erg .num{font-weight:700}.calc .erg+li{border-top:0}
-.auto{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 0;font-weight:600}.auto .eu{display:flex;align-items:center;gap:8px;flex:none}.auto .inp{width:116px;margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .tab{overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;background:var(--card);border-radius:14px;margin:0 -8px 10px}
 .tab table{border-collapse:separate;border-spacing:0;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
 .tab th,.tab td{padding:13px 7px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);background:var(--card);font-weight:500}
@@ -44,3 +43,5 @@ header.top .who{color:#fff;font-weight:700;font-size:20px;flex:1}
 .tab tfoot th,.tab tfoot td{background:#f8edf3;font-weight:700;border-bottom:0}
 @media(min-width:700px){.tab{margin-inline:0}.tab tr>:first-child{width:auto;max-width:none}.tab th,.tab td{padding-inline:12px}}
 .tab tbody .zus{font-weight:700}
+.regel{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:13px 0;cursor:pointer}.regel:first-child{border-top:0}.regel .aend{color:var(--blue);font-weight:700;flex:none}
+.qu{border:0;margin:4px 0 8px;padding:0}.qu legend{font-weight:600;font-size:16px;padding:0;margin-bottom:4px}#pz[hidden]{display:none}#rf .chk{margin-bottom:10px}

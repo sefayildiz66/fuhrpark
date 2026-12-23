@@ -1,11 +1,11 @@
 // Erfundene Beispieldaten. Kein echter Fahrer, kein echter Betrag.
 const WOCHEN = ['2026-12-14', '2026-12-07', '2026-11-30'];
 const FAHRER = [
-  { id: 'mario', name: 'Mario Huber', auto: 50000 },
-  { id: 'goran', name: 'Goran Petrović', auto: 50000 },
-  { id: 'emre', name: 'Emre Aydın', auto: 45000 },
-  { id: 'daniel', name: 'Daniel Koller', auto: 50000 },
-  { id: 'stefan', name: 'Stefan Bauer', auto: 50000 },
+  { id: 'mario', name: 'Mario Huber', auto: 50000, grenze: 0, prozent: 0, quellen: ['uber', 'bolt'] },
+  { id: 'goran', name: 'Goran Petrović', auto: 50000, grenze: 120000, prozent: 10, quellen: ['uber', 'bolt'] },
+  { id: 'emre', name: 'Emre Aydın', auto: 45000, grenze: 0, prozent: 0, quellen: ['uber', 'bolt'] },
+  { id: 'daniel', name: 'Daniel Koller', auto: 50000, grenze: 120000, prozent: 10, quellen: ['uber', 'bolt'] },
+  { id: 'stefan', name: 'Stefan Bauer', auto: 50000, grenze: 0, prozent: 0, quellen: ['uber', 'bolt'] },
 ];
 // [Uber netto, Uber bar, Bolt Fahrpreis, Bolt bar, Bolt Maut, Trinkgeld, Uber Maut (schon im Uber netto)]
 const PLATTFORM = {
