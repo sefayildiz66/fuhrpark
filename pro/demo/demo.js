@@ -194,13 +194,7 @@ async function pdf(liste, b) {
     await ladePdf();
     const blob = await new Promise(ok => window.pdfMake.createPdf(pdfDoc(liste)).getBlob(ok));
     const file = new File([blob], `Demo-Abrechnung_${liste.length > 1 ? 'alle' : liste[0].id}_${V.week}.pdf`, { type: 'application/pdf' });
-    const url = URL.createObjectURL(file), laden = () => { const l = Object.assign(document.createElement('a'), { href: url, download: file.name }); document.body.append(l); l.click(); l.remove(); };
-    const handy = matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] });
-    if (!handy) laden();
-    else {
-      const m = openModal('PDF ist fertig', '<button class="btn pri block" id="tei">Öffnen oder teilen</button>');
-      $('#tei', m).onclick = async () => { try { await navigator.share({ files: [file] }); closeModal(); } catch (e) { if (e.name !== 'AbortError') laden(); } };
-    }
+    await pdfZeigen(file);
   } catch { toast('PDF konnte nicht erstellt werden. Bist du online?'); }
   if (b.isConnected) { b.disabled = false; b.textContent = t; }
 }

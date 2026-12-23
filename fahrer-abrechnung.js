@@ -243,12 +243,7 @@ async function abrPdf(week, liste, b, alsTabelle, fehlt) {
     await loadReportPdfLibraries();
     const blob = await new Promise(ok => window.pdfMake.createPdf(alsTabelle ? abrPdfTabelle(week, liste, fehlt) : abrPdfDoc(week, liste)).getBlob(ok));
     const name = (alsTabelle ? 'alle' : liste[0].f.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-')), file = new File([blob], `Fahrerabrechnung_${name}_${week}.pdf`, { type: 'application/pdf' });
-    const laden = () => { const l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = file.name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(l.href), 60000); };
-    if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
-      const neu = b.cloneNode(); neu.textContent = 'PDF öffnen oder teilen'; neu.disabled = false; neu.classList.add('pri'); b.replaceWith(neu);
-      neu.onclick = async () => { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') laden(); } }; return;
-    }
-    laden();
+    await pdfZeigen(file);
   } catch { toast('PDF konnte nicht erstellt werden'); }
   if (b.isConnected) { b.disabled = false; b.textContent = t; }
 }
