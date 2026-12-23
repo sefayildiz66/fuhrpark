@@ -1,5 +1,5 @@
 // Demo-Abrechnung: läuft nur in diesem Browser, keine Verbindung zu Bolt, Uber oder zur Datenbank
-const FIRMA = 'Taxi AS GmbH', KEY = 'zr-abrechnung-demo-2';
+const FIRMA = 'Taxi AS GmbH', KEY = 'zr-abrechnung-demo-2', PROVISION = 18;
 const eur = c => (c / 100).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/\s/g, '.') + ' €';
 const plus = c => (c > 0 ? '+ ' : '') + eur(c);
 const minus = c => (c > 0 ? '− ' : '') + eur(c);
@@ -12,7 +12,6 @@ const komma = c => (c / 100).toFixed(2).replace('.', ',');
 
 const start = () => ({
   fahrer: structuredClone(FAHRER), bezahlt: {}, nr: EINTRAEGE.length,
-  provision: 18,
   eintraege: EINTRAEGE.map(([week, fahrer, art, betrag, t, notiz, kasse], i) => ({ id: i, week, fahrer, art, betrag, tag: t, notiz, kasse })),
 });
 let D; try { D = JSON.parse(localStorage.getItem(KEY)) || start(); } catch { D = start(); }
@@ -23,7 +22,7 @@ function rechne(f, week = V.week) {
   const [uNet, uBar, preis, bBar, maut, tip] = PLATTFORM[week][f.id];
   const uber = { netto: uNet, bar: uBar }, bolt = { fahrpreis: preis, bar: bBar, maut, tip };
   const eintraege = D.eintraege.filter(e => e.week === week && e.fahrer === f.id);
-  return { uber, bolt, eintraege, ...abrechnen({ uber, bolt, eintraege, auto: f.auto }, D.provision) };
+  return { uber, bolt, eintraege, ...abrechnen({ uber, bolt, eintraege, auto: f.auto }, PROVISION) };
 }
 const richtung = c => c > 0 ? 'bekommt' : c < 0 ? 'zahlt dir' : 'ausgeglichen';
 const bez = f => !!D.bezahlt[V.week + f.id];
@@ -78,7 +77,7 @@ function viewFahrer() {
         ${r.eintraege.length ? [...r.eintraege].sort((x, y) => x.tag - y.tag).map(e => `<div class="ent"><span class="g"><b>${ART[e.art]}</b><span class="src">${tag(V.week, e.tag).toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'numeric' })}${e.notiz ? ' ' + esc(e.notiz) : ''}${e.kasse === 'fahrer' ? '<br>vom Fahrer bar kassiert' : ''}</span></span><b class="num">${eur(e.betrag)}</b><button class="del" data-del="${e.id}" aria-label="${ART[e.art]} ${eur(e.betrag)} löschen">×</button></div>`).join('') : '<p class="s" style="margin:0">Noch nichts eingetragen. Hier kommen Pauschalfahrten, myPOS und Flughafen-Tickets hinein.</p>'}</div>
       <div class="card"><h3>Bolt im Detail</h3><div class="split"><i style="width:${b.bar / b.fahrpreis * 100}%"></i><i style="flex:1"></i></div>
         <div class="legend"><span>💸 Bar<br><b class="num">${eur(b.bar)}</b></span><span style="text-align:right">💳 Karte und App<br><b class="num">${eur(b.fahrpreis - b.bar)}</b></span></div>
-        <ul class="calc" style="margin-top:10px">${li('Fahrpreis', b.maut ? `davon Maut ${eur(b.maut)}` : '', eur(b.fahrpreis))}${li(`Bolt-Provision, ${String(D.provision).replace('.', ',')} %`, b.maut ? 'ohne Maut gerechnet' : '', minus(b.fahrpreis + b.tip - r.boltNet))}${li('Trinkgeld', '', '+ ' + eur(b.tip))}${li('Bolt netto', '', eur(r.boltNet), 'sum')}</ul></div>
+        <ul class="calc" style="margin-top:10px">${li('Fahrpreis', b.maut ? `davon Maut ${eur(b.maut)}` : '', eur(b.fahrpreis))}${li(`Bolt-Provision, ${PROVISION} %`, b.maut ? 'ohne Maut gerechnet' : '', minus(b.fahrpreis + b.tip - r.boltNet))}${li('Trinkgeld', '', '+ ' + eur(b.tip))}${li('Bolt netto', '', eur(r.boltNet), 'sum')}</ul></div>
       <button class="btn pri block" id="pdf" style="margin-bottom:10px">PDF für ${esc(f.name.split(' ')[0])}</button>
       <button class="btn block" id="bez">${bez(f) ? 'Doch nicht erledigt' : 'Als erledigt markieren'}</button></main>`;
   $('#back').onclick = () => { V.fahrer = null; render(); };
@@ -103,13 +102,10 @@ function neuerEintrag(f) {
 // ---------- Einstellungen ----------
 function htmlRegeln() {
   return `<main><h2>Einstellungen</h2><div class="card"><h3>Autopauschale pro Woche</h3>${D.fahrer.map((f, i) => `<label class="auto"><span>${esc(f.name)}</span><span class="eu"><input class="inp" data-p="${i}" inputmode="decimal" value="${komma(f.auto)}"> €</span></label>`).join('')}</div>
-    <div class="card"><label class="auto"><span><b>Bolt-Provision</b><span class="src">zieht Bolt vom Fahrpreis ab</span></span><span class="eu"><input class="inp" id="prov" inputmode="decimal" value="${String(D.provision).replace('.', ',')}"> %</span></label></div>
     <button class="btn block" id="reset">Demo zurücksetzen</button></main>`;
 }
 function bindRegeln() {
-  const proz = s => { const n = Number(String(s).trim().replace(',', '.')); return String(s).trim() !== '' && n >= 0 && n <= 100 ? n : NaN; };
   const feld = (el, lesen, setzen, alt) => el.onchange = () => { const v = lesen(el.value); if (Number.isNaN(v)) { el.value = alt(); return toast('Dieser Wert geht nicht'); } setzen(v); save(); el.value = alt(); toast('Gespeichert'); };
-  feld($('#prov'), proz, v => D.provision = v, () => String(D.provision).replace('.', ','));
   $$('[data-p]').forEach(x => { const f = D.fahrer[x.dataset.p]; feld(x, cent, v => f.auto = v, () => komma(f.auto)); });
   $('#reset').onclick = () => { if (!confirm('Alle Änderungen in der Demo löschen?')) return; D = start(); save(); V.week = WOCHEN[0]; V.tab = 'woche'; render(); toast('Demo zurückgesetzt'); };
 }
