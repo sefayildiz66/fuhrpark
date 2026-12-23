@@ -67,7 +67,8 @@ function htmlWoche() {
     <div class="meter"><div class="l">Du zahlst den Fahrern</div><div class="v">${eur(sum(r => Math.max(r.auszahlung, 0)))}</div>
       <div class="sub"><span>Fahrer zahlen dir<b>${eur(sum(r => Math.max(-r.auszahlung, 0)))}</b></span><span>Autopauschalen<b>${eur(sum(r => r.auto))}</b></span><span>Dein Anteil in Prozent<b>${eur(sum(r => r.anteil))}</b></span></div></div></div></section>
     <main class="pull">${tabelle(L, sum)}
-      <button class="btn block" id="pdf">PDF für alle Fahrer</button>
+      <button class="btn pri block" id="pdf-firma" style="margin-bottom:10px">PDF ganze Firma</button>
+      <button class="btn block" id="pdf">PDF einzeln für jeden Fahrer</button>
       <p class="s">Alle Fahrer und Beträge sind erfunden. Tippe auf einen Fahrer, um die Rechnung zu sehen.</p></main>`;
 }
 function bindWoche() {
@@ -77,6 +78,7 @@ function bindWoche() {
   $$('[data-f]').forEach(b => b.onclick = () => { V.fahrer = b.dataset.f; render(); });
   $$('[data-ein]').forEach(b => b.onclick = e => { e.stopPropagation(); neuerEintrag(D.fahrer.find(f => f.id === b.dataset.wer), b.dataset.ein); });
   $('#pdf').onclick = e => pdf(D.fahrer, e.currentTarget);
+  $('#pdf-firma').onclick = e => pdf(null, e.currentTarget);
 }
 
 // ---------- Fahrer ----------
@@ -188,12 +190,34 @@ function pdfDoc(liste) {
   return { pageSize: 'A4', pageMargins: [44, 44, 44, 50], defaultStyle: { font: 'Roboto', fontSize: 11, color: '#2b1038' }, info: { title: 'Fahrerabrechnung Demo' }, content: liste.flatMap(seite),
     footer: () => ({ text: 'Demo mit erfundenen Zahlen', alignment: 'center', color: '#6d5a74', fontSize: 9 }) };
 }
+// Ganze Firma: Summen und alle Fahrer auf einem Blatt
+function pdfFirma() {
+  const L = D.fahrer.map(f => ({ f, r: rechne(f) })), sum = g => L.reduce((a, x) => a + g(x.r), 0), w = firmaSummen(L.map(x => x.r));
+  const re = (t, o = {}) => ({ text: t, alignment: 'right', noWrap: true, ...o }), kopf = { bold: true, color: '#ffffff', fillColor: '#2b1038' }, fuss = { bold: true, fillColor: '#f3e6ed' }, farbe = c => c < 0 ? '#bd2a1d' : '#14704a';
+  const block = (titel, zeilen) => ({ stack: [{ text: titel, bold: true, fontSize: 12, margin: [0, 0, 0, 4] }, { table: { widths: ['*', 'auto'], body: zeilen.map(([t, v, s]) => { const st = s ? fuss : {}; return [{ text: t, ...st }, re(v, st)]; }) }, layout: linien(4) }] });
+  const linien = h => ({ hLineWidth: () => .5, vLineWidth: () => 0, hLineColor: () => '#dccad6', paddingTop: () => h, paddingBottom: () => h, paddingLeft: () => 6, paddingRight: () => 6 });
+  return { pageSize: 'A4', pageOrientation: 'landscape', pageMargins: [36, 32, 36, 40], defaultStyle: { font: 'Roboto', fontSize: 10, color: '#2b1038' }, info: { title: 'Firmenabrechnung Demo' },
+    content: [{ text: FIRMA, bold: true, color: '#a3245f', fontSize: 12 }, { text: 'Firmenabrechnung', fontSize: 22, bold: true }, { text: `${woche(V.week)}, ${L.length} Fahrer`, fontSize: 12, margin: [0, 0, 0, 12] },
+      { columnGap: 24, margin: [0, 0, 0, 16], columns: [
+        block('Umsatz der Firma', [['Uber', eur(w.uber)], ['Bolt', eur(w.bolt)], ['myPOS', eur(w.mypos)], ['Privatfahrten', eur(w.privat)], ['Umsatz gesamt', eur(w.umsatz), 1]]),
+        block('Geld an die Fahrer', [['Umsatz gesamt', eur(w.umsatz)], ['Bargeld, das die Fahrer schon haben', minus(w.bar)], ['Autopauschalen', minus(w.auto)], ['Prozent-Anteil', minus(w.anteil)], ['Noch an die Fahrer', eur(w.ergebnis), 1]]),
+        block('Das bleibt der Firma', [['Autopauschalen', eur(w.auto)], ['Prozent-Anteil', eur(w.anteil)], ['Bleibt der Firma', eur(w.firma), 1]])] },
+      { text: 'Alle Fahrer', bold: true, fontSize: 12, margin: [0, 0, 0, 4] },
+      { table: { headerRows: 1, dontBreakRows: true, widths: ['*', ...SPALTEN.map(() => 'auto'), 'auto', 'auto'], body: [
+        [{ text: 'Fahrer', ...kopf }, ...SPALTEN.map(([t]) => re(t, kopf)), re('Ergebnis', kopf), { text: '', ...kopf }],
+        ...L.map(({ f, r }) => [{ text: f.name, bold: true }, ...SPALTEN.map(([, g]) => re(zahl(g(r)))), re(zahl(r.auszahlung), { bold: true, color: farbe(r.auszahlung) }), { text: r.auszahlung > 0 ? 'bekommt' : r.auszahlung < 0 ? 'zahlt' : '', color: farbe(r.auszahlung) }]),
+        [{ text: 'Summe', ...fuss }, ...SPALTEN.map(([, g]) => re(zahl(sum(g)), fuss)), re(zahl(w.ergebnis), fuss), { text: '', ...fuss }]] }, layout: linien(5) },
+      { text: `Du zahlst aus: ${eur(w.zahlen)}     Fahrer zahlen dir: ${eur(w.bekommen)}`, bold: true, margin: [0, 10, 0, 4] },
+      { text: `In der Tabelle sind Uber, Bolt und Privatfahrten schon ohne das Bargeld der Fahrer. Uber und Bolt nach Abzug der Provision. Maut ${eur(w.maut)} ist im Umsatz schon enthalten. „Bleibt der Firma“ ist vor Kosten wie Auto, Sprit, Versicherung und Steuer.`, fontSize: 9, color: '#6d5a74' }],
+    footer: () => ({ text: 'Demo mit erfundenen Zahlen', alignment: 'center', color: '#6d5a74', fontSize: 9 }) };
+}
+// liste leer: ganze Firma
 async function pdf(liste, b) {
   const t = b.textContent; b.disabled = true; b.textContent = 'PDF wird erstellt…';
   try {
     await ladePdf();
-    const blob = await new Promise(ok => window.pdfMake.createPdf(pdfDoc(liste)).getBlob(ok));
-    const file = new File([blob], `Demo-Abrechnung_${liste.length > 1 ? 'alle' : liste[0].id}_${V.week}.pdf`, { type: 'application/pdf' });
+    const blob = await new Promise(ok => window.pdfMake.createPdf(liste ? pdfDoc(liste) : pdfFirma()).getBlob(ok));
+    const file = new File([blob], `Demo-${liste ? 'Abrechnung' : 'Firmenabrechnung'}_${!liste ? '' : (liste.length > 1 ? 'alle' : liste[0].id) + '_'}${V.week}.pdf`, { type: 'application/pdf' });
     await pdfZeigen(file);
   } catch { toast('PDF konnte nicht erstellt werden. Bist du online?'); }
   if (b.isConnected) { b.disabled = false; b.textContent = t; }
