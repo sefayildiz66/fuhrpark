@@ -12,11 +12,7 @@
 .meter .sub{display:flex;flex-wrap:wrap;gap:6px 26px;margin-top:10px;padding-top:10px;border-top:1px solid #57336a;color:#dfcbe0;font-size:16px}
 .meter .sub b{color:#fff;font-variant-numeric:tabular-nums;display:block;font-size:19px}
 main.pull{margin-top:-24px;padding-top:0}
-.list{background:var(--card);border-radius:18px;padding:2px 18px;margin-bottom:14px}
-.drv{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:15px 0;cursor:pointer}
-.drv:first-child{border-top:0}.drv .n{font-size:19px;font-weight:700;line-height:1.25}.drv .r{text-align:right;flex:none}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
-.drv .r b{font-size:20px;display:block;line-height:1.2}
 .calc{margin:0;padding:0;list-style:none}
 .calc li{display:flex;justify-content:space-between;gap:14px;padding:11px 0;border-top:1px solid var(--line)}.calc li:first-child{border-top:0}
 .calc li>span:first-child{min-width:0}.calc .num{font-weight:600}
@@ -37,3 +33,13 @@ header.top .who{color:#fff;font-weight:700;font-size:20px;flex:1}
 .seg.c2{grid-template-columns:1fr 1fr}.seg[hidden]{display:none}
 .calc .neben{border-top:0;padding-top:0;color:var(--mut)}.calc .erg{border-top:0;margin:0 -10px 6px;padding:8px 10px;background:#f8edf3;border-radius:10px;font-weight:700}.calc .erg .num{font-weight:700}.calc .erg+li{border-top:0}
 .auto{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 0;font-weight:600}.auto .eu{display:flex;align-items:center;gap:8px;flex:none}.auto .inp{width:116px;margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.tab{overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;background:var(--card);border-radius:14px;margin:0 -8px 10px}
+.tab table{border-collapse:separate;border-spacing:0;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+.tab th,.tab td{padding:13px 7px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);background:var(--card);font-weight:500}
+.tab thead th{background:var(--road);color:#fff;font-weight:600;padding-block:10px}.tab tbody tr{cursor:pointer}
+.tab tr>:first-child{position:sticky;left:0;z-index:1;text-align:left;white-space:normal;width:88px;min-width:88px;max-width:88px;padding-left:12px;line-height:1.2}
+.tab tr>:last-child{position:sticky;right:0;z-index:1;padding-right:12px;border-left:1px solid var(--line);font-weight:700}
+.tab button{border:0;background:none;padding:0;font-weight:700;text-align:left;cursor:pointer;overflow-wrap:anywhere}.tab small{display:block;font-size:13px;color:var(--mut)}
+.tab tbody .maut,.tab tfoot .maut{background:#fff4d1;font-weight:600}
+.tab tfoot th,.tab tfoot td{background:#f8edf3;font-weight:700;border-bottom:0}
+@media(min-width:700px){.tab{margin-inline:0}.tab tr>:first-child{width:auto;max-width:none}.tab th,.tab td{padding-inline:12px}}

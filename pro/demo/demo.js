@@ -19,8 +19,8 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch
 const V = { tab: 'woche', week: WOCHEN[0], fahrer: null };
 
 function rechne(f, week = V.week) {
-  const [uNet, uBar, preis, bBar, maut, tip] = PLATTFORM[week][f.id];
-  const uber = { netto: uNet, bar: uBar }, bolt = { fahrpreis: preis, bar: bBar, maut, tip };
+  const [uNet, uBar, preis, bBar, maut, tip, uMaut] = PLATTFORM[week][f.id];
+  const uber = { netto: uNet, bar: uBar, maut: uMaut }, bolt = { fahrpreis: preis, bar: bBar, maut, tip };
   const eintraege = D.eintraege.filter(e => e.week === week && e.fahrer === f.id);
   return { uber, bolt, eintraege, ...abrechnen({ uber, bolt, eintraege, auto: f.auto }, PROVISION) };
 }
@@ -42,13 +42,21 @@ function render(oben = true) {
 }
 
 // ---------- Woche ----------
+const zahl = c => c ? eur(c).replace(' €', '') : '–';
+const SPALTEN = [['Uber', r => r.uberErg], ['Bolt', r => r.boltErg], ['Maut', r => r.maut, 'maut'], ['myPOS', r => r.mypos], ['Pauschal', r => r.pauschal], ['Tickets', r => r.tickets], ['Auto', r => -r.auto]];
+function tabelle(L, sum) {
+  const sp = f => SPALTEN.map(([, g, c]) => `<td class="${c || ''}">${zahl(f(g))}</td>`).join(''), farbe = c => c < 0 ? 'bad' : 'ok';
+  return `<div class="tab" tabindex="0" role="region" aria-label="Abrechnung als Tabelle"><table><thead><tr><th scope="col">Fahrer</th>${SPALTEN.map(([t, , c]) => `<th scope="col" class="${c || ''}">${t}</th>`).join('')}<th scope="col">Ergebnis</th></tr></thead>
+    <tbody>${L.map(({ f, r }) => `<tr class="drv" data-f="${f.id}"><th scope="row"><button type="button">${esc(f.name)}</button>${bez(f) ? '<small>✓ erledigt</small>' : ''}</th>${sp(g => g(r))}<td class="${farbe(r.auszahlung)}">${zahl(r.auszahlung)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><th scope="row">Summe</th>${sp(sum)}<td class="${farbe(sum(r => r.auszahlung))}">${zahl(sum(r => r.auszahlung))}</td></tr></tfoot></table></div>
+    <p class="s">Beträge in Euro, Uber und Bolt schon ohne Bargeld. Die Maut ist in Uber und Bolt schon enthalten. Für mehr Spalten nach links wischen.</p>`;
+}
 function htmlWoche() {
   const L = D.fahrer.map(f => ({ f, r: rechne(f) })), i = WOCHEN.indexOf(V.week), sum = g => L.reduce((a, x) => a + g(x.r), 0);
   return `<section class="top2"><div><div class="week"><button id="alt" aria-label="Woche davor" ${i === WOCHEN.length - 1 ? 'disabled' : ''}>${ICON.l}</button><span>${woche(V.week)}</span><button id="neu" aria-label="Woche danach" ${i === 0 ? 'disabled' : ''}>${ICON.r}</button></div>
     <div class="meter"><div class="l">Du zahlst den Fahrern</div><div class="v">${eur(sum(r => Math.max(r.auszahlung, 0)))}</div>
       <div class="sub"><span>Fahrer zahlen dir<b>${eur(sum(r => Math.max(-r.auszahlung, 0)))}</b></span><span>Autopauschalen<b>${eur(sum(r => r.auto))}</b></span></div></div></div></section>
-    <main class="pull"><div class="list">${L.map(({ f, r }) => `<button class="drv" data-f="${f.id}"><span><span class="n">${esc(f.name)}</span><span class="src"><span class="num">${eur(r.zusammen)}</span> − Auto <span class="num">${eur(r.auto)}</span></span></span>
-      <span class="r"><b class="num ${r.auszahlung < 0 ? 'bad' : 'ok'}">${eur(Math.abs(r.auszahlung))}</b><span class="src">${bez(f) ? '✓ erledigt' : richtung(r.auszahlung)}</span></span></button>`).join('')}</div>
+    <main class="pull">${tabelle(L, sum)}
       <button class="btn block" id="pdf">PDF für alle Fahrer</button>
       <p class="s">Alle Fahrer und Beträge sind erfunden. Tippe auf einen Fahrer, um die Rechnung zu sehen.</p></main>`;
 }
@@ -73,6 +81,8 @@ function viewFahrer() {
         ${li('myPOS', '', plus(r.mypos))}${li('Pauschalfahrten', '', plus(r.pauschal))}${li('Flughafen-Tickets', '', plus(r.tickets))}
         ${li('Zusammen', '', eur(r.zusammen), 'sum')}${li('🚕 Autopauschale', '', minus(r.auto))}${li(a >= 0 ? 'Fahrer bekommt' : 'Fahrer zahlt', '', eur(Math.abs(a)), 'sum')}</ul>
         ${r.pauschalBar ? `<p class="s" style="margin:10px 0 0">${eur(r.pauschalBar)} aus Pauschalfahrten hat der Fahrer selbst bar kassiert. Das Geld hat er schon, deshalb wird es nicht dazugerechnet.</p>` : ''}</div>
+      <div class="card"><h3>Mautgebühren</h3><ul class="calc">${li('Uber', '', eur(r.mautUber))}${li('Bolt', '', eur(r.mautBolt))}${li('Maut gesamt', '', eur(r.maut), 'sum')}${li('Davon die Hälfte', '', eur(Math.round(r.maut / 2)))}</ul>
+        <p class="s" style="margin:8px 0 0">Schon im Netto-Umsatz enthalten, wird nicht noch einmal dazugerechnet.</p></div>
       <div class="card"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">Einträge</h3><button class="btn sm pri" id="add">+ Eintrag</button></div>
         ${r.eintraege.length ? [...r.eintraege].sort((x, y) => x.tag - y.tag).map(e => `<div class="ent"><span class="g"><b>${ART[e.art]}</b><span class="src">${tag(V.week, e.tag).toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'numeric' })}${e.notiz ? ' ' + esc(e.notiz) : ''}${e.kasse === 'fahrer' ? '<br>vom Fahrer bar kassiert' : ''}</span></span><b class="num">${eur(e.betrag)}</b><button class="del" data-del="${e.id}" aria-label="${ART[e.art]} ${eur(e.betrag)} löschen">×</button></div>`).join('') : '<p class="s" style="margin:0">Noch nichts eingetragen. Hier kommen Pauschalfahrten, myPOS und Flughafen-Tickets hinein.</p>'}</div>
       <div class="card"><h3>Bolt im Detail</h3><div class="split"><i style="width:${b.bar / b.fahrpreis * 100}%"></i><i style="flex:1"></i></div>
@@ -127,6 +137,7 @@ function pdfDoc(liste) {
         z('myPOS', plus(r.mypos)), z('Pauschalfahrten', plus(r.pauschal)), z('Flughafen-Tickets', plus(r.tickets)), z('Zusammen', eur(r.zusammen), S), z('Autopauschale', minus(r.auto)),
         z(a >= 0 ? 'Auszahlung an den Fahrer' : 'Fahrer zahlt an die Firma', eur(Math.abs(a)), { bold: true, fontSize: 14, fillColor: '#2b1038', color: '#ffffff' })] },
         layout: { hLineWidth: () => .5, vLineWidth: () => 0, hLineColor: () => '#dccad6', paddingTop: () => 7, paddingBottom: () => 7, paddingLeft: () => 8, paddingRight: () => 8 } },
+      { text: `Mautgebühren gesamt: ${eur(r.maut)} (Uber ${eur(r.mautUber)}, Bolt ${eur(r.mautBolt)}). Im Netto-Umsatz schon enthalten.`, margin: [8, 12, 0, 0] },
       ...(r.eintraege.length ? [{ text: 'Einträge', bold: true, fontSize: 13, margin: [0, 18, 0, 4] }, { table: { widths: ['auto', 'auto', '*', 'auto'], body: [...r.eintraege].sort((x, y) => x.tag - y.tag).map(e => [kurz(tag(V.week, e.tag)), ART[e.art], [e.notiz, e.kasse === 'fahrer' && 'vom Fahrer bar kassiert'].filter(Boolean).join(', '), { text: eur(e.betrag), alignment: 'right' }]) }, layout: 'lightHorizontalLines' }] : []),
       { columns: [{ text: 'Datum, Unterschrift Fahrer' }, { text: 'Datum, Unterschrift Firma' }], columnGap: 30, margin: [0, 60, 0, 0], color: '#6d5a74' }];
   };
