@@ -45,3 +45,4 @@ header.top .who{color:#fff;font-weight:700;font-size:20px;flex:1}
 .tab tbody .zus{font-weight:700}
 .regel{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:13px 0;cursor:pointer}.regel:first-child{border-top:0}.regel .aend{color:var(--blue);font-weight:700;flex:none}
 .qu{border:0;margin:4px 0 8px;padding:0}.qu legend{font-weight:600;font-size:16px;padding:0;margin-bottom:4px}#pz[hidden]{display:none}#rf .chk{margin-bottom:10px}
+.tab td.ein{padding:0}.tab td.ein button{display:block;width:100%;min-width:56px;min-height:62px;padding:0 7px;text-align:right;font-weight:600;color:var(--blue);text-decoration:underline;text-decoration-color:#e3b3cb;text-underline-offset:4px}

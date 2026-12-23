@@ -17,8 +17,8 @@ const PLATTFORM = {
 const EINTRAEGE = [
   ['2026-12-14', 'mario', 'mypos', 15000, 5, ''], ['2026-12-14', 'mario', 'pauschal', 8000, 1, 'Schwechat, Stammkunde', 'firma'],
   ['2026-12-14', 'goran', 'pauschal', 3600, 2, '', 'firma'], ['2026-12-14', 'goran', 'mypos', 4180, 3, ''],
-  ['2026-12-14', 'emre', 'mypos', 8920, 6, 'Wochensumme'], ['2026-12-14', 'emre', 'ticket', 380, 2, ''],
-  ['2026-12-14', 'daniel', 'pauschal', 12000, 5, 'Hochzeit', 'firma'], ['2026-12-14', 'daniel', 'pauschal', 4500, 3, '', 'fahrer'], ['2026-12-14', 'daniel', 'ticket', 1140, 4, '3 Tickets'],
-  ['2026-12-07', 'mario', 'mypos', 5270, 3, ''], ['2026-12-07', 'goran', 'pauschal', 4200, 5, '', 'firma'], ['2026-12-07', 'emre', 'ticket', 760, 1, '2 Tickets'], ['2026-12-07', 'daniel', 'mypos', 7430, 6, ''], ['2026-12-07', 'stefan', 'pauschal', 3000, 4, '', 'firma'],
-  ['2026-11-30', 'mario', 'pauschal', 3900, 2, '', 'firma'], ['2026-11-30', 'goran', 'ticket', 380, 0, ''], ['2026-11-30', 'daniel', 'pauschal', 4800, 5, '', 'firma'], ['2026-11-30', 'stefan', 'mypos', 2960, 3, ''],
+  ['2026-12-14', 'emre', 'mypos', 8920, 6, 'Wochensumme'],
+  ['2026-12-14', 'daniel', 'pauschal', 12000, 5, 'Hochzeit', 'firma'], ['2026-12-14', 'daniel', 'pauschal', 4500, 3, '', 'fahrer'],
+  ['2026-12-07', 'mario', 'mypos', 5270, 3, ''], ['2026-12-07', 'goran', 'pauschal', 4200, 5, '', 'firma'], ['2026-12-07', 'daniel', 'mypos', 7430, 6, ''], ['2026-12-07', 'stefan', 'pauschal', 3000, 4, '', 'firma'],
+  ['2026-11-30', 'mario', 'pauschal', 3900, 2, '', 'firma'], ['2026-11-30', 'daniel', 'pauschal', 4800, 5, '', 'firma'], ['2026-11-30', 'stefan', 'mypos', 2960, 3, ''],
 ];
