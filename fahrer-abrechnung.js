@@ -52,6 +52,7 @@ function abrQuellen(zeilen, driver) {
 if (typeof module !== 'undefined') module.exports = { abrRechne, abrVerteile, abrQuellen, abrFold };
 
 const abrEur = c => reportMoney(c), abrMinus = c => (c > 0 ? '− ' : '') + abrEur(c), abrPlus = c => (c > 0 ? '+ ' : '') + abrEur(c);
+const reportZahl = c => (c / 100).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[\s\u00a0\u202f]/g, '.').replace('-', '−');
 const abrKomma = c => (c / 100).toFixed(2).replace('.', ','), abrProz = p => String(p).replace('.', ',') + ' %';
 const abrCent = s => { const t = String(s ?? '').trim(); const n = parseAmount(/^\d{1,3}(\.\d{3})+$/.test(t) ? t + ',00' : t); return n == null || !(n >= 0) ? NaN : Math.round(n * 100); };
 const abrErr = e => (e?.message || '').includes('abr_erledigt') ? 'Diese Abrechnung ist erledigt. Zuerst wieder öffnen.' : errMsg(e);
@@ -85,6 +86,15 @@ async function abrView(box, week, data) {
   const neu = async () => { await laden(); liste(); };
   const fehlt = () => reportSources.filter(q => !data.sources[q.id]).map(q => q.label);
 
+  // Eine Zeile pro Fahrer; Name links und Ergebnis rechts bleiben beim Wischen stehen
+  function tabelle(L) {
+    const zahl = c => c ? reportZahl(c) : '–', sonst = r => r.pauschal + r.tickets - r.abzug, summe = g => L.reduce((a, x) => a + g(x.r), 0);
+    const sp = [['Uber', r => r.uberErg], ['Bolt', r => r.boltErg], ['40100', r => r.t40100], ['myPOS', r => r.mypos], ...(L.some(x => sonst(x.r)) ? [['Sonstiges', sonst]] : []), ['Auto', r => -r.auto], ['Prozent', r => -r.anteil]];
+    const farbe = c => c < 0 ? 'bad' : 'good';
+    return `<div class="abr-t" tabindex="0" role="region" aria-label="Fahrerabrechnung als Tabelle"><table><thead><tr><th scope="col">Fahrer</th>${sp.map(([t]) => `<th scope="col">${t}</th>`).join('')}<th scope="col">Ergebnis</th></tr></thead><tbody>${L.map(({ f, regel, r, fertig }) => `<tr data-abr="${f.id}"><th scope="row"><button type="button">${esc(f.name)}</button>${!regel && !fertig ? '<small class="warn">Auto fehlt</small>' : ''}</th>${sp.map(([, g]) => `<td>${zahl(g(r))}</td>`).join('')}<td class="${farbe(r.auszahlung)}">${reportZahl(Math.abs(r.auszahlung))}<small>${r.auszahlung < 0 ? 'zahlt dir' : 'bekommt'}${fertig ? ' ✓' : ''}</small></td></tr>`).join('')}</tbody>
+      <tfoot><tr><th scope="row">Summe</th>${sp.map(([, g]) => `<td>${zahl(summe(g))}</td>`).join('')}<td class="${farbe(summe(r => r.auszahlung))}">${reportZahl(summe(r => r.auszahlung))}</td></tr></tfoot></table></div>
+      <p class="s" style="margin:0 0 12px">Beträge in Euro, Uber und Bolt schon ohne Bargeld. Für Autopauschale und Prozent nach links wischen. Tippe auf einen Fahrer für die ganze Rechnung.</p>`;
+  }
   function liste() {
     if (!box.isConnected) return;
     const L = A.liste, offen = A.zeilen.filter(z => !z.driver && Math.abs(z.betrag) >= 100), summe = g => L.reduce((a, x) => a + g(x.r), 0);
@@ -95,8 +105,7 @@ async function abrView(box, week, data) {
       ${offen.length ? `<section class="card" style="background:#fff7e0"><b>Wem gehört das?</b><p class="s" style="margin:4px 0 8px">Diese Beträge sind noch bei keinem Fahrer dabei.</p>${offen.map(wahl).join('')}</section>` : ''}
       <section class="card"><div class="grid2"><div class="stat">Du zahlst aus<b>${abrEur(summe(r => Math.max(r.auszahlung, 0)))}</b></div><div class="stat">Fahrer zahlen dir<b>${abrEur(summe(r => Math.max(-r.auszahlung, 0)))}</b></div></div>
         <div class="line" style="margin-top:12px"><span>Autopauschalen</span><b>${abrEur(summe(r => r.auto))}</b></div><div class="line"><span>Dein Anteil in Prozent</span><b>${abrEur(summe(r => r.anteil))}</b></div></section>
-      ${L.length ? L.map(({ f, regel, r, fertig }) => `<button class="item" data-abr="${f.id}"><span class="row" style="justify-content:space-between;flex-wrap:nowrap"><span class="t">${esc(f.name)}</span><b style="font-size:18px;white-space:nowrap;color:var(${r.auszahlung < 0 ? '--red' : '--grn'})">${abrEur(Math.abs(r.auszahlung))}</b></span>
-        <span class="row s" style="justify-content:space-between;flex-wrap:nowrap"><span>${fertig ? 'Umsatz ' + abrEur(r.zusammen) : regel ? `${abrEur(r.zusammen)}${r.auto ? ' − Auto ' + abrEur(r.auto) : ''}${r.anteil ? ' − ' + abrProz(r.regel.prozent) + ' ' + abrEur(r.anteil) : ''}` : 'Autopauschale noch nicht eingestellt'}</span><span style="white-space:nowrap">${fertig ? '✓ erledigt' : r.auszahlung < 0 ? 'zahlt dir' : 'bekommt'}</span></span></button>`).join('') : '<div class="card empty">Keine Fahrerdaten für diese Woche</div>'}
+      ${L.length ? tabelle(L) : '<div class="card empty">Keine Fahrerdaten für diese Woche</div>'}
       ${L.length ? '<button class="btn block" id="abr-pdf" style="margin-bottom:12px">PDF für alle Fahrer</button>' : ''}
       ${A.zeilen.some(z => !offen.includes(z)) ? `<details class="card"><summary>Zuordnung ansehen oder ändern</summary><p class="s">Uber und Bolt laufen über den Namen, 40100 und myPOS über das Auto und deine Zuteilung in dieser Woche.</p>${A.zeilen.filter(z => !offen.includes(z)).map(wahl).join('')}</details>` : ''}`;
     $$('[data-abr]', box).forEach(b => b.onclick = () => detail(b.dataset.abr));
