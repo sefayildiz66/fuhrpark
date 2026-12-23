@@ -31,7 +31,9 @@ main.pull{margin-top:-24px;padding-top:0}
 .seg label{display:flex;align-items:center;justify-content:center;text-align:center;border:2px solid #dccad6;border-radius:12px;padding:11px 8px;font-weight:600;font-size:16px;line-height:1.2;background:#fff;cursor:pointer;min-height:50px}
 .seg input{position:absolute;opacity:0;pointer-events:none}.seg label:has(:checked){border-color:var(--ink);background:var(--ink);color:#fff}.seg label:has(:focus-visible){outline:3px solid var(--blue);outline-offset:2px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.two label.f{margin-bottom:8px;min-width:0}
-.line .two{grid-template-columns:1fr 1.35fr}
 header.top .who{color:#fff;font-weight:700;font-size:20px;flex:1}
 .bz{background:#dcf3e7;color:var(--grn)}
 @media(max-width:360px){.seg.c3{grid-template-columns:1fr}}
+.seg.c2{grid-template-columns:1fr 1fr}.seg[hidden]{display:none}
+.calc .neben{border-top:0;padding-top:0;color:var(--mut)}.calc .erg{border-top:0;margin:0 -10px 6px;padding:8px 10px;background:#f8edf3;border-radius:10px;font-weight:700}.calc .erg .num{font-weight:700}.calc .erg+li{border-top:0}
+.auto{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 0;font-weight:600}.auto .eu{display:flex;align-items:center;gap:8px;flex:none}.auto .inp{width:116px;margin:0;text-align:right;font-variant-numeric:tabular-nums}
