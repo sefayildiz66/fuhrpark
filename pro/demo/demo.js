@@ -6,7 +6,7 @@ const minus = c => (c > 0 ? '− ' : '') + eur(c);
 const tag = (w, n) => { const d = new Date(w + 'T12:00:00'); d.setDate(d.getDate() + n); return d; };
 const kurz = d => d.toLocaleDateString('de-AT', { day: 'numeric', month: 'numeric' });
 const woche = w => `${kurz(tag(w, 0))} bis ${kurz(tag(w, 6))}${tag(w, 6).getFullYear()}`;
-const ART = { pauschal: 'Pauschalfahrt', mypos: 'myPOS', ticket: 'Flughafen-Ticket' };
+const ART = { mypos: 'myPOS', pauschal: 'Privatfahrt', ticket: 'Flughafen-Ticket' };
 const cent = s => { const t = String(s).trim().replace(/[€\s]/g, ''); const n = t.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t; return /^\d+(\.\d{1,2})?$/.test(n) ? Math.round(Number(n) * 100) : NaN; };
 const komma = c => (c / 100).toFixed(2).replace('.', ',');
 
@@ -43,13 +43,14 @@ function render(oben = true) {
 
 // ---------- Woche ----------
 const zahl = c => c ? eur(c).replace(' €', '') : '–';
-const SPALTEN = [['Uber', r => r.uberErg], ['Bolt', r => r.boltErg], ['Maut', r => r.maut, 'maut'], ['myPOS', r => r.mypos], ['Pauschal', r => r.pauschal], ['Tickets', r => r.tickets], ['Auto', r => -r.auto]];
+const SPALTEN = [['Uber', r => r.uberErg], ['Bolt', r => r.boltErg], ['Maut', r => r.maut, 'maut'], ['myPOS', r => r.mypos], ['Privat', r => r.pauschal], ['Tickets', r => r.tickets], ['Zusammen', r => r.zusammen, 'zus'], ['Auto', r => -r.auto]];
 function tabelle(L, sum) {
   const sp = f => SPALTEN.map(([, g, c]) => `<td class="${c || ''}">${zahl(f(g))}</td>`).join(''), farbe = c => c < 0 ? 'bad' : 'ok';
   return `<div class="tab" tabindex="0" role="region" aria-label="Abrechnung als Tabelle"><table><thead><tr><th scope="col">Fahrer</th>${SPALTEN.map(([t, , c]) => `<th scope="col" class="${c || ''}">${t}</th>`).join('')}<th scope="col">Ergebnis</th></tr></thead>
     <tbody>${L.map(({ f, r }) => `<tr class="drv" data-f="${f.id}"><th scope="row"><button type="button">${esc(f.name)}</button>${bez(f) ? '<small>✓ erledigt</small>' : ''}</th>${sp(g => g(r))}<td class="${farbe(r.auszahlung)}">${zahl(r.auszahlung)}</td></tr>`).join('')}</tbody>
     <tfoot><tr><th scope="row">Summe</th>${sp(sum)}<td class="${farbe(sum(r => r.auszahlung))}">${zahl(sum(r => r.auszahlung))}</td></tr></tfoot></table></div>
-    <p class="s">Beträge in Euro, Uber und Bolt schon ohne Bargeld. Die Maut ist in Uber und Bolt schon enthalten. Für mehr Spalten nach links wischen.</p>`;
+    <button class="btn pri block" id="add" style="margin-bottom:10px">+ myPOS oder Privatfahrt eintragen</button>
+    <p class="s">Beträge in Euro, Uber und Bolt schon ohne Bargeld. „Zusammen“ rechnet Uber, Bolt, myPOS, Privatfahrten und Tickets automatisch zusammen. Die Maut steckt schon in Uber und Bolt. Für mehr Spalten nach links wischen.</p>`;
 }
 function htmlWoche() {
   const L = D.fahrer.map(f => ({ f, r: rechne(f) })), i = WOCHEN.indexOf(V.week), sum = g => L.reduce((a, x) => a + g(x.r), 0);
@@ -65,6 +66,7 @@ function bindWoche() {
   $('#alt').onclick = () => { V.week = WOCHEN[i + 1]; render(); };
   $('#neu').onclick = () => { V.week = WOCHEN[i - 1]; render(); };
   $$('[data-f]').forEach(b => b.onclick = () => { V.fahrer = b.dataset.f; render(); });
+  $('#add').onclick = () => neuerEintrag();
   $('#pdf').onclick = e => pdf(D.fahrer, e.currentTarget);
 }
 
@@ -78,13 +80,13 @@ function viewFahrer() {
       <div class="card"><h3>So wird gerechnet</h3><ul class="calc">
         ${li('Uber Netto-Umsatz', 'kommt automatisch', eur(r.uber.netto))}${li('💸 Bar bei Uber', '', minus(r.uber.bar), 'neben')}${li('Uber Ergebnis', '', eur(r.uberErg), 'erg')}
         ${li('Bolt Netto-Umsatz', 'kommt automatisch', eur(r.boltNet))}${li('💸 Bar bei Bolt', '', minus(b.bar), 'neben')}${li('Bolt Ergebnis', '', eur(r.boltErg), 'erg')}
-        ${li('myPOS', '', plus(r.mypos))}${li('Pauschalfahrten', '', plus(r.pauschal))}${li('Flughafen-Tickets', '', plus(r.tickets))}
+        ${li('myPOS', '', plus(r.mypos))}${li('Privatfahrten', '', plus(r.pauschal))}${li('Flughafen-Tickets', '', plus(r.tickets))}
         ${li('Zusammen', '', eur(r.zusammen), 'sum')}${li('🚕 Autopauschale', '', minus(r.auto))}${li(a >= 0 ? 'Fahrer bekommt' : 'Fahrer zahlt', '', eur(Math.abs(a)), 'sum')}</ul>
-        ${r.pauschalBar ? `<p class="s" style="margin:10px 0 0">${eur(r.pauschalBar)} aus Pauschalfahrten hat der Fahrer selbst bar kassiert. Das Geld hat er schon, deshalb wird es nicht dazugerechnet.</p>` : ''}</div>
+        ${r.pauschalBar ? `<p class="s" style="margin:10px 0 0">${eur(r.pauschalBar)} aus Privatfahrten hat der Fahrer selbst bar kassiert. Das Geld hat er schon, deshalb wird es nicht dazugerechnet.</p>` : ''}</div>
       <div class="card"><h3>Mautgebühren</h3><ul class="calc">${li('Uber', '', eur(r.mautUber))}${li('Bolt', '', eur(r.mautBolt))}${li('Maut gesamt', '', eur(r.maut), 'sum')}${li('Davon die Hälfte', '', eur(Math.round(r.maut / 2)))}</ul>
         <p class="s" style="margin:8px 0 0">Schon im Netto-Umsatz enthalten, wird nicht noch einmal dazugerechnet.</p></div>
       <div class="card"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">Einträge</h3><button class="btn sm pri" id="add">+ Eintrag</button></div>
-        ${r.eintraege.length ? [...r.eintraege].sort((x, y) => x.tag - y.tag).map(e => `<div class="ent"><span class="g"><b>${ART[e.art]}</b><span class="src">${tag(V.week, e.tag).toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'numeric' })}${e.notiz ? ' ' + esc(e.notiz) : ''}${e.kasse === 'fahrer' ? '<br>vom Fahrer bar kassiert' : ''}</span></span><b class="num">${eur(e.betrag)}</b><button class="del" data-del="${e.id}" aria-label="${ART[e.art]} ${eur(e.betrag)} löschen">×</button></div>`).join('') : '<p class="s" style="margin:0">Noch nichts eingetragen. Hier kommen Pauschalfahrten, myPOS und Flughafen-Tickets hinein.</p>'}</div>
+        ${r.eintraege.length ? [...r.eintraege].sort((x, y) => x.tag - y.tag).map(e => `<div class="ent"><span class="g"><b>${ART[e.art]}</b><span class="src">${tag(V.week, e.tag).toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'numeric' })}${e.notiz ? ' ' + esc(e.notiz) : ''}${e.kasse === 'fahrer' ? '<br>vom Fahrer bar kassiert' : ''}</span></span><b class="num">${eur(e.betrag)}</b><button class="del" data-del="${e.id}" aria-label="${ART[e.art]} ${eur(e.betrag)} löschen">×</button></div>`).join('') : '<p class="s" style="margin:0">Noch nichts eingetragen. Hier kommen myPOS, Privatfahrten und Flughafen-Tickets hinein.</p>'}</div>
       <div class="card"><h3>Bolt im Detail</h3><div class="split"><i style="width:${b.bar / b.fahrpreis * 100}%"></i><i style="flex:1"></i></div>
         <div class="legend"><span>💸 Bar<br><b class="num">${eur(b.bar)}</b></span><span style="text-align:right">💳 Karte und App<br><b class="num">${eur(b.fahrpreis - b.bar)}</b></span></div>
         <ul class="calc" style="margin-top:10px">${li('Fahrpreis', b.maut ? `davon Maut ${eur(b.maut)}` : '', eur(b.fahrpreis))}${li(`Bolt-Provision, ${PROVISION} %`, b.maut ? 'ohne Maut gerechnet' : '', minus(b.fahrpreis + b.tip - r.boltNet))}${li('Trinkgeld', '', '+ ' + eur(b.tip))}${li('Bolt netto', '', eur(r.boltNet), 'sum')}</ul></div>
@@ -97,14 +99,14 @@ function viewFahrer() {
   $('#pdf').onclick = e => pdf([f], e.currentTarget);
 }
 function neuerEintrag(f) {
-  const m = openModal('Neuer Eintrag', `<form id="ef" autocomplete="off"><fieldset class="seg c3"><legend>Was ist es?</legend>${Object.entries(ART).map(([k, t], i) => `<label><input type="radio" name="art" value="${k}" ${i ? '' : 'checked'}>${t}</label>`).join('')}</fieldset>
+  const m = openModal('Neuer Eintrag', `<form id="ef" autocomplete="off">${f ? '' : `<label class="f">Fahrer<select name="fa" required><option value="">Bitte wählen</option>${D.fahrer.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>`}<fieldset class="seg c3"><legend>Was ist es?</legend>${Object.entries(ART).map(([k, t], i) => `<label><input type="radio" name="art" value="${k}" ${i ? '' : 'checked'}>${t}</label>`).join('')}</fieldset>
     <div class="two"><label class="f">Betrag in €<input name="b" inputmode="decimal" placeholder="0,00" required></label><label class="f">Tag<select name="t">${[0, 1, 2, 3, 4, 5, 6].map(n => `<option value="${n}">${tag(V.week, n).toLocaleDateString('de-AT', { weekday: 'short', day: 'numeric', month: 'numeric' })}</option>`).join('')}</select></label></div>
-    <fieldset class="seg c2" id="kasse"><legend>Wer hat das Geld bekommen?</legend><label><input type="radio" name="kasse" value="firma" checked>Die Firma</label><label><input type="radio" name="kasse" value="fahrer">Der Fahrer, bar</label></fieldset>
+    <fieldset class="seg c2" id="kasse" hidden><legend>Wer hat das Geld bekommen?</legend><label><input type="radio" name="kasse" value="firma" checked>Die Firma</label><label><input type="radio" name="kasse" value="fahrer">Der Fahrer, bar</label></fieldset>
     <label class="f">Notiz (freiwillig)<input name="n" maxlength="60"></label><button class="btn pri block" type="submit">Speichern</button><div class="err"></div></form>`);
   $$('[name=art]', m).forEach(x => x.onchange = () => { $('#kasse', m).hidden = x.value !== 'pauschal'; });
   onSubmit($('#ef', m), 'Speichert…', async z => {
     const c = cent(z.b.value); if (!(c > 0)) throw new Error('Bitte einen Betrag eingeben, zum Beispiel 45,50');
-    D.eintraege.push({ id: D.nr++, week: V.week, fahrer: f.id, art: z.art.value, betrag: c, tag: Number(z.t.value), notiz: z.n.value.trim(), kasse: z.art.value === 'pauschal' ? z.kasse.value : undefined });
+    D.eintraege.push({ id: D.nr++, week: V.week, fahrer: f ? f.id : z.fa.value, art: z.art.value, betrag: c, tag: Number(z.t.value), notiz: z.n.value.trim(), kasse: z.art.value === 'pauschal' ? z.kasse.value : undefined });
     save(); closeModal(); render(false); toast('Gespeichert');
   });
 }
@@ -134,7 +136,7 @@ function pdfDoc(liste) {
       { text: `${f.name}, ${woche(V.week)}`, fontSize: 13, margin: [0, 0, 0, 14] },
       { table: { widths: ['*', 'auto'], body: [z('Uber Netto-Umsatz', eur(r.uber.netto)), z('Bar bei Uber', minus(r.uber.bar)), z('Uber Ergebnis', eur(r.uberErg), S),
         z('Bolt Netto-Umsatz', eur(r.boltNet)), z('Bar bei Bolt', minus(r.bolt.bar)), z('Bolt Ergebnis', eur(r.boltErg), S),
-        z('myPOS', plus(r.mypos)), z('Pauschalfahrten', plus(r.pauschal)), z('Flughafen-Tickets', plus(r.tickets)), z('Zusammen', eur(r.zusammen), S), z('Autopauschale', minus(r.auto)),
+        z('myPOS', plus(r.mypos)), z('Privatfahrten', plus(r.pauschal)), z('Flughafen-Tickets', plus(r.tickets)), z('Zusammen', eur(r.zusammen), S), z('Autopauschale', minus(r.auto)),
         z(a >= 0 ? 'Auszahlung an den Fahrer' : 'Fahrer zahlt an die Firma', eur(Math.abs(a)), { bold: true, fontSize: 14, fillColor: '#2b1038', color: '#ffffff' })] },
         layout: { hLineWidth: () => .5, vLineWidth: () => 0, hLineColor: () => '#dccad6', paddingTop: () => 7, paddingBottom: () => 7, paddingLeft: () => 8, paddingRight: () => 8 } },
       { text: `Mautgebühren gesamt: ${eur(r.maut)} (Uber ${eur(r.mautUber)}, Bolt ${eur(r.mautBolt)}). Im Netto-Umsatz schon enthalten.`, margin: [8, 12, 0, 0] },

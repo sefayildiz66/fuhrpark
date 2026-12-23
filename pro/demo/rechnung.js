@@ -1,5 +1,5 @@
 // Rechenkern der Demo-Abrechnung. Alle Beträge in Cent.
-// (Uber netto − bar) + (Bolt netto − bar) + myPOS + Pauschalfahrten + Flughafen-Tickets − Autopauschale = Fahrer bekommt
+// (Uber netto − bar) + (Bolt netto − bar) + myPOS + Privatfahrten + Flughafen-Tickets − Autopauschale = Fahrer bekommt
 function boltNetto(b, provision) { return Math.round((b.fahrpreis - b.maut) * (100 - provision) / 100) + b.maut + b.tip; }
 function abrechnen({ uber, bolt, eintraege, auto }, provision) {
   const summe = (art, kasse) => eintraege.filter(e => e.art === art && (!kasse || e.kasse === kasse)).reduce((a, e) => a + e.betrag, 0);

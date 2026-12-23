@@ -13,7 +13,7 @@ const PLATTFORM = {
   '2026-12-07': { mario: [57830, 12410, 81260, 30440, 580, 1200, 264], goran: [51240, 13120, 84730, 35970, 1160, 750, 0], emre: [68950, 17680, 42180, 15310, 580, 850, 264], daniel: [90310, 21450, 58820, 19760, 580, 1650, 528], stefan: [44180, 9870, 61540, 25230, 580, 500, 0] },
   '2026-11-30': { mario: [65490, 16230, 69870, 24890, 580, 950, 264], goran: [46380, 8940, 97650, 44120, 1740, 1100, 264], emre: [70120, 19870, 35460, 11780, 0, 400, 0], daniel: [78640, 15320, 72110, 27640, 1160, 1900, 528], stefan: [41950, 12640, 48970, 21460, 0, 200, 264] },
 };
-// [Woche, Fahrer, Art, Betrag, Tag 0 = Montag, Notiz, wer hat kassiert (nur Pauschalfahrt)]
+// [Woche, Fahrer, Art, Betrag, Tag 0 = Montag, Notiz, wer hat kassiert (nur Privatfahrt)]
 const EINTRAEGE = [
   ['2026-12-14', 'mario', 'mypos', 15000, 5, ''], ['2026-12-14', 'mario', 'pauschal', 8000, 1, 'Schwechat, Stammkunde', 'firma'],
   ['2026-12-14', 'goran', 'pauschal', 3600, 2, '', 'firma'], ['2026-12-14', 'goran', 'mypos', 4180, 3, ''],
