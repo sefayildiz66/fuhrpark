@@ -245,11 +245,21 @@ async function viewAbrechnung(main) {
       if (!Object.keys(data.sources).length && data.notices.length) throw Error();
       const tables = reportTables(data.sources);
       const banner = [liveStand(data)].filter(Boolean);
-      result.innerHTML = (banner.length || data.notices.length ? '<section class="card">' + banner.map(b => '<strong>'+esc(b)+'</strong>').join('') + data.notices.map(n=>'<p class="s">'+esc(n)+'</p>').join('')+'</section>' : '') + tables.map(reportTableHtml).join('') +
+      result.innerHTML = (banner.length || data.notices.length ? '<section class="card">' + banner.map(b => '<strong>'+esc(b)+'</strong>').join('') + data.notices.map(n=>'<p class="s">'+esc(n)+'</p>').join('')+'</section>' : '') +
+        '<div class="chips" id="report-mode"><button class="chip" data-mode="fahrer">Fahrerabrechnung</button><button class="chip" data-mode="woche">Wochenbericht</button></div><div id="report-drivers"></div><div id="report-week">' + tables.map(reportTableHtml).join('') +
         '<details class="card"><summary>Quellen und Prüfvermerke</summary>' + reportSources.map(({id,label}) => {
           const s = data.sources[id];
           return '<p><b>'+label+'</b> · '+esc(s?.source || 'Kein Bericht')+'<br>'+esc(s?.note || '')+'</p>';
-        }).join('') + '</details>';
+        }).join('') + '</details></div>';
+      const mode = m => {
+        S.reportMode = m;
+        $$('[data-mode]', result).forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+        $('#report-week', result).style.display = exportSlot.style.display = m === 'woche' ? '' : 'none';
+        $('#report-drivers', result).style.display = m === 'woche' ? 'none' : '';
+      };
+      $('#report-mode', result).onclick = e => { const b = e.target.closest('[data-mode]'); if (b) mode(b.dataset.mode); };
+      mode(S.reportMode || 'fahrer');
+      abrView($('#report-drivers', result), week, data);
       button.disabled = false;
       button.onclick = async () => {
         button.disabled = true;

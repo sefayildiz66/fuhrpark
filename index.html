@@ -88,13 +88,16 @@ textarea.out{width:100%;font:14px/1.45 ui-monospace,Menlo,monospace;padding:10px
 .report-line{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
 #report-result summary{cursor:pointer;padding:6px 0}#report-result details[open]>summary{margin-bottom:10px}
 @media(max-width:390px){nav.bottom button{font-size:10px;min-width:0}}
+.abr>div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}.abr>div:first-child{border-top:0}.abr b{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}.abr small{display:block;color:var(--mut);font-size:13px;font-weight:400}
+.abr .neben{border-top:0;padding-top:0;color:var(--mut)}.abr .erg{border-top:0;background:#f4f4f1;margin:0 -8px 6px;padding:8px;border-radius:9px;font-weight:700}.abr .erg+div{border-top:0}.abr .erg b,.abr .sum b{font-weight:800}.abr .sum{border-top:2px solid var(--ink);font-weight:800}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="modal-root"></div>
 <div id="toast"></div>
-<script src="abrechnung.js?v=20261216-mypos-gw"></script>
+<script src="abrechnung.js?v=20261223-fahrer"></script>
+<script src="fahrer-abrechnung.js?v=20261223-1"></script>
 <script>
 // ======= Einstellungen =======
 const SUPABASE_URL = 'https://kckxddllyfuhzchdqxyx.supabase.co';
