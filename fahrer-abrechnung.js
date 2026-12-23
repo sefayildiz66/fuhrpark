@@ -20,36 +20,48 @@ function abrRechne(q, eintraege, regel) {
 const abrFold = s => String(s || '').toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/Đ/g, 'D').replace(/Ł/g, 'L').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'SS').replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' ');
 const abrZiffern = s => String(s || '').replace(/\D/g, '');
 
+// Von Hand gesetzte Zuordnung: die für diese Woche geht vor der dauerhaften
+const abrFest = (zuordnung, drivers, quelle, name) => { const t = zuordnung.filter(z => z.quelle === quelle && z.name === name && drivers.some(d => d.id === z.driver)); return t.find(z => !z.immer) || t[0]; };
+// Welcher Fahrer hat in dieser Woche welches Auto? Von Hand eingetragen, sonst laut Zuteilung
+function abrAutos(week, { drivers, vehicles, assignments, zuordnung }) {
+  const ende = addDays(week, 6);
+  return vehicles.map(v => {
+    const h = abrFest(zuordnung, drivers, 'auto', v.plate); if (h) return { plate: v.plate, driver: h.driver, art: h.immer ? 'immer' : 'woche', grund: '' };
+    const f = [...new Set(assignments.filter(a => a.vehicle_id === v.id && a.from_date <= ende && (!a.to_date || a.to_date >= week)).map(a => a.driver_id))];
+    return { plate: v.plate, driver: f.length === 1 ? f[0] : null, art: 'zuteilung', grund: f.length > 1 ? 'mehrere Fahrer in dieser Woche' : f.length ? '' : 'kein Fahrer für dieses Auto' };
+  });
+}
 // Jede Berichtszeile einem Fahrer zuordnen: eigene Zuordnung zuerst, dann Name bzw. Fahrzeug laut Zuteilung dieser Woche
 function abrVerteile(week, sources, { drivers, vehicles, assignments, zuordnung }) {
-  const ende = addDays(week, 6), zeilen = [];
-  const fest = (quelle, name) => zuordnung.find(z => z.quelle === quelle && z.name === name && drivers.some(d => d.id === z.driver))?.driver;
+  const zeilen = [];
+  const autos = abrAutos(week, { drivers, vehicles, assignments, zuordnung }), fest = (quelle, name) => abrFest(zuordnung, drivers, quelle, name);
   const nachName = name => { const k = abrFold(name), t = drivers.filter(d => abrFold(d.name) === k); return t.length === 1 ? t[0].id : null; };
   const nachAuto = name => {
     const z = abrZiffern(name), v = z ? vehicles.filter(x => abrZiffern(x.plate) === z) : [];
     if (v.length !== 1) return { driver: null, auto: name };
-    const f = [...new Set(assignments.filter(a => a.vehicle_id === v[0].id && a.from_date <= ende && (!a.to_date || a.to_date >= week)).map(a => a.driver_id))];
-    return { driver: f.length === 1 ? f[0] : null, auto: v[0].plate, grund: f.length > 1 ? 'mehrere Fahrer in dieser Woche' : f.length ? '' : 'keine Zuteilung in dieser Woche' };
+    const a = autos.find(x => x.plate === v[0].plate);
+    return { driver: a.driver, auto: v[0].plate, grund: a.grund };
   };
   const cent = n => Number.isSafeInteger(n) ? n : 0;
   for (const quelle of ['uber', 'bolt', '40100', 'mypos']) for (const r of sources[quelle]?.rows || []) {
     const v = r.values, auto = quelle === '40100' || quelle === 'mypos' ? nachAuto(r.name) : null;
     const wert = quelle === 'uber' ? { umsatz: cent(v.revenue), netto: cent(v.net) } : quelle === 'bolt' ? { netto: cent(v.net), bar: cent(v.cash) } : quelle === '40100' ? cent(v.card) + cent(v.invoice) : cent(v.revenue);
     const f = fest(quelle, r.name);
-    zeilen.push({ quelle, name: r.name, label: auto?.auto || r.name, grund: auto ? auto.grund : 'Name nicht gefunden', wert, betrag: quelle === 'uber' ? cent(v.revenue) : quelle === 'bolt' ? cent(v.net) : wert, driver: f || (auto ? auto.driver : nachName(r.name)), fest: !!f });
+    zeilen.push({ quelle, name: r.name, label: auto?.auto || r.name, grund: auto ? auto.grund : 'Name nicht gefunden', wert, betrag: quelle === 'uber' ? cent(v.revenue) : quelle === 'bolt' ? cent(v.net) : wert, driver: f?.driver || (auto ? auto.driver : nachName(r.name)), fest: f ? (f.immer ? 'immer' : 'woche') : '' });
   }
   return zeilen;
 }
-function abrQuellen(zeilen, driver) {
-  const q = { uber: { umsatz: 0, netto: 0 }, bolt: { netto: 0, bar: 0 }, t40100: 0, mypos: 0, autos: { '40100': [], mypos: [] } };
+function abrQuellen(zeilen, driver, name = '') {
+  const q = { uber: { umsatz: 0, netto: 0 }, bolt: { netto: 0, bar: 0 }, t40100: 0, mypos: 0, autos: { '40100': [], mypos: [], uber: [], bolt: [] } };
   for (const z of zeilen.filter(x => x.driver === driver)) {
+    if ((z.quelle === 'uber' || z.quelle === 'bolt') && abrFold(z.name) !== abrFold(name)) q.autos[z.quelle].push('Konto: ' + z.name);
     if (z.quelle === 'uber') { q.uber.umsatz += z.wert.umsatz; q.uber.netto += z.wert.netto; }
     else if (z.quelle === 'bolt') { q.bolt.netto += z.wert.netto; q.bolt.bar += z.wert.bar; }
     else { q[z.quelle === 'mypos' ? 'mypos' : 't40100'] += z.wert; q.autos[z.quelle].push(z.label); }
   }
   return q;
 }
-if (typeof module !== 'undefined') module.exports = { abrRechne, abrVerteile, abrQuellen, abrFold };
+if (typeof module !== 'undefined') module.exports = { abrRechne, abrVerteile, abrQuellen, abrFold, abrAutos };
 
 const abrEur = c => reportMoney(c), abrMinus = c => (c > 0 ? '− ' : '') + abrEur(c), abrPlus = c => (c > 0 ? '+ ' : '') + abrEur(c);
 const reportZahl = c => (c / 100).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[\s\u00a0\u202f]/g, '.').replace('-', '−');
@@ -59,9 +71,10 @@ const abrErr = e => (e?.message || '').includes('abr_erledigt') ? 'Diese Abrechn
 async function abrRpc(fn, args) { const { data, error } = await sb.rpc(fn, args); if (error) throw error; return data; }
 
 // Zeilen der Rechnung: [Text, Betrag, Art, Zusatz]
-function abrZeilen(r, autos = { '40100': [], mypos: [] }) {
-  const z = [['Uber Netto-Umsatz', abrEur(r.uberUmsatz)], r.uberBar >= 0 ? ['💸 Bar bei Uber', abrMinus(r.uberBar), 'neben'] : ['Erstattungen von Uber', abrPlus(-r.uberBar), 'neben'], ['Uber Ergebnis', abrEur(r.uberErg), 'erg'],
-    ['Bolt Netto-Umsatz', abrEur(r.boltNetto)], ['💸 Bar bei Bolt', abrMinus(r.boltBar), 'neben'], ['Bolt Ergebnis', abrEur(r.boltErg), 'erg'],
+function abrZeilen(r, live) {
+  const autos = { '40100': [], mypos: [], uber: [], bolt: [], ...(r.autos || live) };
+  const z = [['Uber Netto-Umsatz', abrEur(r.uberUmsatz), '', autos.uber.join(', ')], r.uberBar >= 0 ? ['💸 Bar bei Uber', abrMinus(r.uberBar), 'neben'] : ['Erstattungen von Uber', abrPlus(-r.uberBar), 'neben'], ['Uber Ergebnis', abrEur(r.uberErg), 'erg'],
+    ['Bolt Netto-Umsatz', abrEur(r.boltNetto), '', autos.bolt.join(', ')], ['💸 Bar bei Bolt', abrMinus(r.boltBar), 'neben'], ['Bolt Ergebnis', abrEur(r.boltErg), 'erg'],
     ['Taxi 40100', abrPlus(r.t40100), '', autos['40100'].join(', ')], ['myPOS', abrPlus(r.mypos), '', autos.mypos.join(', ')], ['Pauschalfahrten', abrPlus(r.pauschal)], ['Flughafen-Tickets', abrPlus(r.tickets)]];
   if (r.abzug) z.push(['Abzug', abrMinus(r.abzug)]);
   z.push(['Zusammen', abrEur(r.zusammen), 'sum'], ['🚕 Autopauschale', abrMinus(r.auto)]);
@@ -72,7 +85,7 @@ function abrZeilen(r, autos = { '40100': [], mypos: [] }) {
 
 // Spalten der Übersicht, gleich in App und PDF
 const abrSonst = r => r.pauschal + r.tickets - r.abzug;
-const abrSpalten = L => [['Uber', r => r.uberErg], ['Bolt', r => r.boltErg], ['40100', r => r.t40100], ['myPOS', r => r.mypos], ...(L.some(x => abrSonst(x.r)) ? [['Sonstiges', abrSonst]] : []), ['Auto', r => -r.auto], ['Prozent', r => -r.anteil]];
+const abrSpalten = L => [['Uber', r => r.uberErg], ['Bolt', r => r.boltErg], ['40100', r => r.t40100], ['myPOS', r => r.mypos], ...(L.some(x => abrSonst(x.r)) ? [['Sonstiges', abrSonst]] : []), ['Pauschale', r => -r.auto], ['Prozent', r => -r.anteil]];
 const abrZahl = c => c ? reportZahl(c) : '–', abrSumme = (L, g) => L.reduce((a, x) => a + g(x.r), 0);
 
 async function abrView(box, week, data) {
@@ -81,11 +94,12 @@ async function abrView(box, week, data) {
     const [d, a] = await Promise.all([abrRpc('abr_laden', { p_week: week }), sb.from('assignments').select('driver_id,vehicle_id,from_date,to_date')]);
     if (a.error) throw a.error;
     Object.assign(A, d);
-    A.zeilen = abrVerteile(week, data.sources, { drivers: S.drivers, vehicles: S.vehicles, assignments: a.data || [], zuordnung: d.zuordnung });
+    const ctx = { drivers: S.drivers, vehicles: S.vehicles, assignments: a.data || [], zuordnung: d.zuordnung };
+    A.zeilen = abrVerteile(week, data.sources, ctx); A.autos = abrAutos(week, ctx);
     A.liste = S.drivers.map(f => {
-      const regel = d.regeln.find(x => x.driver === f.id), eintraege = d.eintraege.filter(e => e.driver === f.id), fertig = d.fertig.find(x => x.driver === f.id), q = abrQuellen(A.zeilen, f.id);
+      const regel = d.regeln.find(x => x.driver === f.id), eintraege = d.eintraege.filter(e => e.driver === f.id), fertig = d.fertig.find(x => x.driver === f.id), q = abrQuellen(A.zeilen, f.id, f.name);
       const jetzt = abrRechne(q, eintraege, regel || ABR_NULL);
-      return { f, regel, eintraege, fertig, q, jetzt, r: fertig ? fertig.stand : jetzt, da: A.zeilen.some(z => z.driver === f.id) || eintraege.length > 0 || !!fertig || (f.active && regel?.auto > 0) };
+      return { f, regel, eintraege, fertig, q, jetzt, wagen: A.autos.filter(w => w.driver === f.id), r: fertig ? fertig.stand : jetzt, da: A.zeilen.some(z => z.driver === f.id) || eintraege.length > 0 || !!fertig || (f.active && regel?.auto > 0) };
     }).filter(x => x.da).sort((x, y) => x.f.name.localeCompare(y.f.name, 'de'));
   }
   const neu = async () => { await laden(); liste(); };
@@ -95,7 +109,7 @@ async function abrView(box, week, data) {
   function tabelle(L) {
     const zahl = abrZahl, summe = g => abrSumme(L, g), sp = abrSpalten(L);
     const farbe = c => c < 0 ? 'bad' : 'good';
-    return `<div class="abr-t" tabindex="0" role="region" aria-label="Fahrerabrechnung als Tabelle"><table><thead><tr><th scope="col">Fahrer</th>${sp.map(([t]) => `<th scope="col">${t}</th>`).join('')}<th scope="col">Ergebnis</th></tr></thead><tbody>${L.map(({ f, regel, r, fertig }) => `<tr data-abr="${f.id}"><th scope="row"><button type="button">${esc(f.name)}</button>${!regel && !fertig ? '<small class="warn">Auto fehlt</small>' : ''}</th>${sp.map(([, g]) => `<td>${zahl(g(r))}</td>`).join('')}<td class="${farbe(r.auszahlung)}">${reportZahl(Math.abs(r.auszahlung))}<small>${r.auszahlung < 0 ? 'zahlt dir' : 'bekommt'}${fertig ? ' ✓' : ''}</small></td></tr>`).join('')}</tbody>
+    return `<div class="abr-t" tabindex="0" role="region" aria-label="Fahrerabrechnung als Tabelle"><table><thead><tr><th scope="col">Fahrer</th>${sp.map(([t]) => `<th scope="col">${t}</th>`).join('')}<th scope="col">Ergebnis</th></tr></thead><tbody>${L.map(({ f, regel, r, fertig, wagen }) => `<tr data-abr="${f.id}"><th scope="row"><button type="button">${esc(f.name)}</button>${wagen.map(w => `<small>${esc(w.plate)}</small>`).join('')}${!regel && !fertig ? '<small class="warn">Pauschale fehlt</small>' : ''}</th>${sp.map(([, g]) => `<td>${zahl(g(r))}</td>`).join('')}<td class="${farbe(r.auszahlung)}">${reportZahl(Math.abs(r.auszahlung))}<small>${r.auszahlung < 0 ? 'zahlt dir' : 'bekommt'}${fertig ? ' ✓' : ''}</small></td></tr>`).join('')}</tbody>
       <tfoot><tr><th scope="row">Summe</th>${sp.map(([, g]) => `<td>${zahl(summe(g))}</td>`).join('')}<td class="${farbe(summe(r => r.auszahlung))}">${reportZahl(summe(r => r.auszahlung))}</td></tr></tfoot></table></div>
       <p class="s" style="margin:0 0 12px">Beträge in Euro, Uber und Bolt schon ohne Bargeld. Für Autopauschale und Prozent nach links wischen. Tippe auf einen Fahrer für die ganze Rechnung.</p>`;
   }
@@ -113,20 +127,41 @@ async function abrView(box, week, data) {
       ${L.length ? '<button class="btn block" id="abr-pdf" style="margin-bottom:12px">PDF als Tabelle</button>' : ''}
       ${A.zeilen.some(z => !offen.includes(z)) ? `<details class="card"><summary>Zuordnung ansehen oder ändern</summary><p class="s">Uber und Bolt laufen über den Namen, 40100 und myPOS über das Auto und deine Zuteilung in dieser Woche.</p>${A.zeilen.filter(z => !offen.includes(z)).map(wahl).join('')}</details>` : ''}`;
     $$('[data-abr]', box).forEach(b => b.onclick = () => detail(b.dataset.abr));
-    $$('[data-z]', box).forEach(s => s.onchange = async () => {
-      const z = A.zeilen[s.dataset.z], person = z.quelle === 'uber' || z.quelle === 'bolt'; s.disabled = true;
-      try { await abrRpc('abr_zuordnen', { p_quelle: z.quelle, p_name: z.name, p_week: person ? null : week, p_driver: s.value || null }); await neu(); toast('Gespeichert'); } catch (e) { toast(abrErr(e)); s.disabled = false; }
+    $$('[data-z]', box).forEach(s => s.onchange = () => {
+      const z = A.zeilen[s.dataset.z], konto = z.quelle === 'uber' || z.quelle === 'bolt';
+      if (!s.value) return loesen(z.quelle, z.name).then(neu).then(() => toast('Wieder automatisch')).catch(e => toast(abrErr(e)));
+      const alt = z.driver || ''; umfang(`${ABR_QUELLE[z.quelle]} ${z.label}`, `Gehört zu ${drvName(s.value)}.`, konto, async immer => { await setzen(z.quelle, z.name, s.value, immer); await neu(); closeModal(); }, () => { s.value = alt; closeModal(); });
     });
     const p = $('#abr-pdf', box); if (p) p.onclick = () => abrPdf(week, L, p, true, fehlt());
   }
 
+  const setzen = async (quelle, name, driver, immer) => { if (immer) await loesen(quelle, name); await abrRpc('abr_zuordnen', { p_quelle: quelle, p_name: name, p_week: immer ? null : week, p_driver: driver }); };
+  const loesen = async (quelle, name) => { for (const w of [week, null]) await abrRpc('abr_zuordnen', { p_quelle: quelle, p_name: name, p_week: w, p_driver: null }); };
+  // Nur diese Woche oder dauerhaft?
+  function umfang(titel, text, konto, tun, zurueck) {
+    const m = openModal(titel, `<div class="card">${esc(text)}${konto ? '<p class="s" style="margin:6px 0 0">Der ganze Betrag dieses Kontos wird diesem Fahrer angerechnet. In seiner Rechnung steht dann, über welches Konto gefahren wurde.</p>' : ''}</div>
+      <button class="btn pri block" data-u="0" style="margin-bottom:8px">Nur diese Woche</button><button class="btn block" data-u="1" style="margin-bottom:8px">Für alle Wochen</button><p class="s">„Für alle Wochen“ gilt auch für frühere Wochen, die noch nicht erledigt sind.</p><button class="btn block" id="u-zur">Zurück</button>`);
+    $('#u-zur', m).onclick = zurueck; $('[data-close]').onclick = zurueck;
+    $$('[data-u]', m).forEach(b => b.onclick = async () => { $$('button', m).forEach(x => x.disabled = true); try { await tun(b.dataset.u === '1'); toast('Gespeichert'); } catch (e) { toast(abrErr(e)); $$('button', m).forEach(x => x.disabled = false); } });
+  }
+  function autoForm(x) {
+    const zurueck = () => detail(x.f.id), text = w => w.art === 'zuteilung' ? 'laut Zuteilung' : w.art === 'immer' ? 'von dir eingetragen, alle Wochen' : 'von dir eingetragen, nur diese Woche';
+    const m = openModal('Auto von ' + x.f.name, `${x.wagen.length ? `<div class="card">${x.wagen.map(w => `<div class="line"><span><b>${esc(w.plate)}</b><br><span class="s">${text(w)}</span></span>${w.art === 'zuteilung' ? '' : `<button class="btn sm" data-los="${esc(w.plate)}">Entfernen</button>`}</div>`).join('')}</div>` : ''}
+      <label class="f">Auto eintragen<select id="wa"><option value="">Auto wählen</option>${A.autos.filter(w => w.driver !== x.f.id).map(w => `<option value="${esc(w.plate)}">${esc(w.plate)}${w.driver ? ' (jetzt ' + esc(drvName(w.driver)) + ')' : ''}</option>`).join('')}</select></label>
+      <p class="s">40100 und myPOS von diesem Auto werden dann diesem Fahrer angerechnet. Das gilt nur für die Abrechnung. Für Strafen und Lenkerauskunft trag das Auto bitte unter „Zuteilung“ ein.</p><button class="btn block" id="w-zur">Zurück</button>`);
+    $('#w-zur', m).onclick = zurueck;
+    $$('[data-los]', m).forEach(b => b.onclick = async () => { b.disabled = true; try { await loesen('auto', b.dataset.los); await neu(); detail(x.f.id); toast('Entfernt'); } catch (e) { toast(abrErr(e)); b.disabled = false; } });
+    $('#wa', m).onchange = e => { const plate = e.target.value, w = A.autos.find(y => y.plate === plate); if (plate) umfang(plate, `Fährt ${x.f.name}${w.driver ? ' statt ' + drvName(w.driver) : ''}.`, false, async immer => { await setzen('auto', plate, x.f.id, immer); await neu(); detail(x.f.id); }, () => autoForm(x)); };
+  }
+
   function detail(id) {
     const x = A.liste.find(y => y.f.id === id); if (!x) return closeModal();
-    const { f, r, fertig, eintraege, q, jetzt } = x, anders = fertig && jetzt.auszahlung !== r.auszahlung;
+    const { f, r, fertig, eintraege, q, jetzt, wagen } = x, anders = fertig && jetzt.auszahlung !== r.auszahlung;
     const m = openModal(f.name, `<div class="card" style="background:#16181d;color:#fff;border:0"><div style="color:#c6cad1">${r.auszahlung < 0 ? 'Der Fahrer zahlt dir' : 'Du zahlst dem Fahrer'}</div><div style="font-size:38px;font-weight:800;color:var(--acc);line-height:1.15;font-variant-numeric:tabular-nums">${abrEur(Math.abs(r.auszahlung))}</div><div style="color:#c6cad1">${fmtD(week)} bis ${fmtD(addDays(week, 6))}${fertig ? ', erledigt am ' + fmtDate(fertig.am) : ''}</div></div>
       ${anders ? `<div class="card" style="background:#fff7e0">Seit dem Erledigen haben sich Zahlen geändert. Neu gerechnet wären es ${abrEur(Math.abs(jetzt.auszahlung))}${jetzt.auszahlung < 0 ? ' zu deinen Gunsten' : ''}.</div>` : ''}
       <div class="card abr">${abrZeilen(r, q.autos).map(([t, v, art = '', zusatz]) => `<div class="${art}"><span>${esc(t)}${zusatz ? `<small>${esc(zusatz)}</small>` : ''}</span><b>${v}</b></div>`).join('')}
         ${r.pauschalBar ? `<p class="s">${abrEur(r.pauschalBar)} aus Pauschalfahrten hat der Fahrer selbst bar kassiert. Das wird nicht dazugerechnet.</p>` : ''}</div>
+      <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span><b>Auto</b><br><span class="s">${wagen.length ? esc(wagen.map(w => w.plate).join(', ')) : 'noch keines eingetragen'}</span></span>${fertig ? '' : `<button class="btn sm pri" id="a-auto">${wagen.length ? 'Ändern' : 'Eintragen'}</button>`}</div></div>
       <div class="card"><div class="row" style="justify-content:space-between"><b>Einträge</b>${fertig ? '' : '<button class="btn sm pri" id="a-neu">+ Eintrag</button>'}</div>${eintraege.length ? eintraege.map(e => `<div class="line"><span>${ABR_ART[e.art]}<br><span class="s">${fmtD(e.tag)}${e.notiz ? ', ' + esc(e.notiz) : ''}${e.kasse === 'fahrer' ? ', vom Fahrer bar kassiert' : ''}</span></span><span class="row" style="flex-wrap:nowrap"><b style="white-space:nowrap">${abrEur(e.betrag)}</b>${fertig ? '' : `<button class="btn sm" data-weg="${e.id}" aria-label="${ABR_ART[e.art]} löschen">×</button>`}</span></div>`).join('') : '<p class="s">Pauschalfahrten, Flughafen-Tickets oder Abzüge hier eintragen.</p>'}</div>
       <button class="btn pri block" id="a-pdf" style="margin-bottom:8px">PDF für ${esc(f.name)}</button>${fertig ? '' : '<button class="btn block" id="a-regel" style="margin-bottom:8px">Autopauschale und Prozent einstellen</button>'}<button class="btn block" id="a-ok">${fertig ? 'Wieder öffnen' : 'Als erledigt speichern'}</button>`);
     const tu = async (b, fn, text) => { b.disabled = true; try { await fn(); await neu(); detail(id); toast(text); } catch (e) { toast(abrErr(e)); b.disabled = false; } };
@@ -135,10 +170,10 @@ async function abrView(box, week, data) {
     $('#a-ok', m).onclick = e => {
       const weg = fehlt(), laeuft = Object.values(data.sources).some(s => s.partial);
       if (!fertig && (weg.length || laeuft) && !confirm((weg.length ? 'Es fehlt noch: ' + weg.join(', ') + '. ' : '') + (laeuft ? 'Die Woche ist noch nicht abgeschlossen, Beträge können sich ändern. ' : '') + 'Trotzdem als erledigt speichern?')) return;
-      tu(e.currentTarget, () => abrRpc('abr_erledigt', { p_week: week, p_driver: id, p_stand: fertig ? null : jetzt }), fertig ? 'Wieder offen' : 'Erledigt');
+      tu(e.currentTarget, () => abrRpc('abr_erledigt', { p_week: week, p_driver: id, p_stand: fertig ? null : { ...jetzt, autos: q.autos } }), fertig ? 'Wieder offen' : 'Erledigt');
     };
     if (fertig) return;
-    $('#a-regel', m).onclick = () => regelForm(x); $('#a-neu', m).onclick = () => eintragForm(x);
+    $('#a-regel', m).onclick = () => regelForm(x); $('#a-neu', m).onclick = () => eintragForm(x); $('#a-auto', m).onclick = () => autoForm(x);
   }
 
   function eintragForm(x) {
