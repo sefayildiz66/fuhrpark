@@ -70,6 +70,11 @@ function abrZeilen(r, autos = { '40100': [], mypos: [] }) {
   return z;
 }
 
+// Spalten der Übersicht, gleich in App und PDF
+const abrSonst = r => r.pauschal + r.tickets - r.abzug;
+const abrSpalten = L => [['Uber', r => r.uberErg], ['Bolt', r => r.boltErg], ['40100', r => r.t40100], ['myPOS', r => r.mypos], ...(L.some(x => abrSonst(x.r)) ? [['Sonstiges', abrSonst]] : []), ['Auto', r => -r.auto], ['Prozent', r => -r.anteil]];
+const abrZahl = c => c ? reportZahl(c) : '–', abrSumme = (L, g) => L.reduce((a, x) => a + g(x.r), 0);
+
 async function abrView(box, week, data) {
   const A = { week, data };
   async function laden() {
@@ -88,8 +93,7 @@ async function abrView(box, week, data) {
 
   // Eine Zeile pro Fahrer; Name links und Ergebnis rechts bleiben beim Wischen stehen
   function tabelle(L) {
-    const zahl = c => c ? reportZahl(c) : '–', sonst = r => r.pauschal + r.tickets - r.abzug, summe = g => L.reduce((a, x) => a + g(x.r), 0);
-    const sp = [['Uber', r => r.uberErg], ['Bolt', r => r.boltErg], ['40100', r => r.t40100], ['myPOS', r => r.mypos], ...(L.some(x => sonst(x.r)) ? [['Sonstiges', sonst]] : []), ['Auto', r => -r.auto], ['Prozent', r => -r.anteil]];
+    const zahl = abrZahl, summe = g => abrSumme(L, g), sp = abrSpalten(L);
     const farbe = c => c < 0 ? 'bad' : 'good';
     return `<div class="abr-t" tabindex="0" role="region" aria-label="Fahrerabrechnung als Tabelle"><table><thead><tr><th scope="col">Fahrer</th>${sp.map(([t]) => `<th scope="col">${t}</th>`).join('')}<th scope="col">Ergebnis</th></tr></thead><tbody>${L.map(({ f, regel, r, fertig }) => `<tr data-abr="${f.id}"><th scope="row"><button type="button">${esc(f.name)}</button>${!regel && !fertig ? '<small class="warn">Auto fehlt</small>' : ''}</th>${sp.map(([, g]) => `<td>${zahl(g(r))}</td>`).join('')}<td class="${farbe(r.auszahlung)}">${reportZahl(Math.abs(r.auszahlung))}<small>${r.auszahlung < 0 ? 'zahlt dir' : 'bekommt'}${fertig ? ' ✓' : ''}</small></td></tr>`).join('')}</tbody>
       <tfoot><tr><th scope="row">Summe</th>${sp.map(([, g]) => `<td>${zahl(summe(g))}</td>`).join('')}<td class="${farbe(summe(r => r.auszahlung))}">${reportZahl(summe(r => r.auszahlung))}</td></tr></tfoot></table></div>
@@ -106,14 +110,14 @@ async function abrView(box, week, data) {
       <section class="card"><div class="grid2"><div class="stat">Du zahlst aus<b>${abrEur(summe(r => Math.max(r.auszahlung, 0)))}</b></div><div class="stat">Fahrer zahlen dir<b>${abrEur(summe(r => Math.max(-r.auszahlung, 0)))}</b></div></div>
         <div class="line" style="margin-top:12px"><span>Autopauschalen</span><b>${abrEur(summe(r => r.auto))}</b></div><div class="line"><span>Dein Anteil in Prozent</span><b>${abrEur(summe(r => r.anteil))}</b></div></section>
       ${L.length ? tabelle(L) : '<div class="card empty">Keine Fahrerdaten für diese Woche</div>'}
-      ${L.length ? '<button class="btn block" id="abr-pdf" style="margin-bottom:12px">PDF für alle Fahrer</button>' : ''}
+      ${L.length ? '<button class="btn block" id="abr-pdf" style="margin-bottom:12px">PDF als Tabelle</button>' : ''}
       ${A.zeilen.some(z => !offen.includes(z)) ? `<details class="card"><summary>Zuordnung ansehen oder ändern</summary><p class="s">Uber und Bolt laufen über den Namen, 40100 und myPOS über das Auto und deine Zuteilung in dieser Woche.</p>${A.zeilen.filter(z => !offen.includes(z)).map(wahl).join('')}</details>` : ''}`;
     $$('[data-abr]', box).forEach(b => b.onclick = () => detail(b.dataset.abr));
     $$('[data-z]', box).forEach(s => s.onchange = async () => {
       const z = A.zeilen[s.dataset.z], person = z.quelle === 'uber' || z.quelle === 'bolt'; s.disabled = true;
       try { await abrRpc('abr_zuordnen', { p_quelle: z.quelle, p_name: z.name, p_week: person ? null : week, p_driver: s.value || null }); await neu(); toast('Gespeichert'); } catch (e) { toast(abrErr(e)); s.disabled = false; }
     });
-    const p = $('#abr-pdf', box); if (p) p.onclick = () => abrPdf(week, L, p);
+    const p = $('#abr-pdf', box); if (p) p.onclick = () => abrPdf(week, L, p, true, fehlt());
   }
 
   function detail(id) {
@@ -183,12 +187,27 @@ function abrPdfDoc(week, liste) {
       { columns: [{ text: 'Datum, Unterschrift Fahrer' }, { text: 'Datum, Unterschrift Firma' }], columnGap: 30, margin: [0, 50, 0, 0], color: '#52616d' }]),
     footer: (p, c) => ({ text: period + '   |   ' + p + ' / ' + c, alignment: 'right', fontSize: 8, color: '#52616d', margin: [0, 10, 44, 0] }) };
 }
-async function abrPdf(week, liste, b) {
+// Alle Fahrer in einer Tabelle, A4 quer
+function abrPdfTabelle(week, L, fehlt) {
+  const firma = S.settings.company_name || 'YILDIZ TAXI KG', period = fmtD(week) + ' bis ' + fmtD(addDays(week, 6)), sp = abrSpalten(L), R = { alignment: 'right' }, farbe = c => c < 0 ? '#b3261e' : '#137333';
+  const kopf = { bold: true, fillColor: '#233443', color: '#ffffff' }, fuss = { bold: true, fillColor: '#fff1bc' }, sum = g => abrSumme(L, g), ohne = L.filter(x => !x.regel && !x.fertig), offen = L.filter(x => !x.fertig).length;
+  const body = [[{ text: 'Fahrer', ...kopf }, ...sp.map(([t]) => ({ text: t, ...R, ...kopf })), { text: 'Ergebnis', ...R, ...kopf }, { text: '', ...kopf }],
+    ...L.map(({ f, r }, i) => { const fc = { fillColor: i % 2 ? '#f2f5f6' : '#ffffff' }; return [{ text: f.name, bold: true, ...fc }, ...sp.map(([, g]) => ({ text: abrZahl(g(r)), ...R, ...fc })), { text: reportZahl(Math.abs(r.auszahlung)), bold: true, color: farbe(r.auszahlung), ...R, ...fc }, { text: r.auszahlung < 0 ? 'zahlt' : 'bekommt', color: farbe(r.auszahlung), ...fc }]; }),
+    [{ text: 'Summe', ...fuss }, ...sp.map(([, g]) => ({ text: abrZahl(sum(g)), ...R, ...fuss })), { text: reportZahl(sum(r => r.auszahlung)), ...R, ...fuss }, { text: '', ...fuss }]];
+  const hinweise = ['Beträge in Euro. Uber und Bolt nach Abzug des Bargelds.', fehlt.length && 'Es fehlt noch: ' + fehlt.join(', ') + '.', ohne.length && 'Ohne eingestellte Autopauschale: ' + ohne.map(x => x.f.name).join(', ') + '.', offen && (offen === L.length ? 'Vorläufig, noch nicht als erledigt gespeichert.' : `Vorläufig bei ${offen} von ${L.length} Fahrern.`)].filter(Boolean);
+  return { pageSize: 'A4', pageOrientation: 'landscape', pageMargins: [32, 30, 32, 36], defaultStyle: { font: 'Roboto', fontSize: 10.5, color: '#182736' }, info: { title: firma + ' Fahrerabrechnung ' + period },
+    content: [{ text: firma, bold: true, color: '#735600' }, { text: 'Fahrerabrechnung', fontSize: 22, bold: true, margin: [0, 2, 0, 0] }, { text: period, fontSize: 12, margin: [0, 0, 0, 10] },
+      { table: { headerRows: 1, dontBreakRows: true, widths: ['*', ...sp.map(() => 'auto'), 'auto', 'auto'], body }, layout: { hLineWidth: () => .5, vLineWidth: () => 0, hLineColor: () => '#d5dadd', paddingTop: () => 5, paddingBottom: () => 5, paddingLeft: () => 9, paddingRight: () => 9 } },
+      { columns: [{ text: 'Auszahlung an Fahrer: ' + abrEur(sum(r => Math.max(r.auszahlung, 0))), bold: true, width: 'auto' }, { text: 'Fahrer zahlen: ' + abrEur(sum(r => Math.max(-r.auszahlung, 0))), bold: true, width: 'auto' }], columnGap: 30, margin: [0, 12, 0, 6] },
+      { text: hinweise.join('\n'), fontSize: 9, color: '#495461' }],
+    footer: (p, c) => ({ text: period + '   |   ' + p + ' / ' + c, alignment: 'right', fontSize: 8, color: '#52616d', margin: [0, 8, 32, 0] }) };
+}
+async function abrPdf(week, liste, b, alsTabelle, fehlt) {
   const t = b.textContent; b.disabled = true; b.textContent = 'PDF wird erstellt …';
   try {
     await loadReportPdfLibraries();
-    const blob = await new Promise(ok => window.pdfMake.createPdf(abrPdfDoc(week, liste)).getBlob(ok));
-    const name = (liste.length > 1 ? 'alle' : liste[0].f.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-')), file = new File([blob], `Fahrerabrechnung_${name}_${week}.pdf`, { type: 'application/pdf' });
+    const blob = await new Promise(ok => window.pdfMake.createPdf(alsTabelle ? abrPdfTabelle(week, liste, fehlt) : abrPdfDoc(week, liste)).getBlob(ok));
+    const name = (alsTabelle ? 'alle' : liste[0].f.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-')), file = new File([blob], `Fahrerabrechnung_${name}_${week}.pdf`, { type: 'application/pdf' });
     const laden = () => { const l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = file.name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(l.href), 60000); };
     if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
       const neu = b.cloneNode(); neu.textContent = 'PDF öffnen oder teilen'; neu.disabled = false; neu.classList.add('pri'); b.replaceWith(neu);
