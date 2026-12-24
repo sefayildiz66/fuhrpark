@@ -61,7 +61,14 @@ function abrQuellen(zeilen, driver, name = '') {
   }
   return q;
 }
-if (typeof module !== 'undefined') module.exports = { abrRechne, abrVerteile, abrQuellen, abrFold, abrAutos };
+// Summen der ganzen Firma: R = Rechnungen aller Fahrer, offen = Beträge, die noch keinem Fahrer gehören
+function abrFirma(R, offen) {
+  const s = g => R.reduce((a, r) => a + g(r), 0), o = q => offen.filter(z => z.quelle === q).reduce((a, z) => a + z.betrag, 0);
+  const w = { uber: s(r => r.uberUmsatz) + o('uber'), bolt: s(r => r.boltNetto) + o('bolt'), t40100: s(r => r.t40100) + o('40100'), mypos: s(r => r.mypos) + o('mypos'), pauschal: s(r => r.pauschal + r.pauschalBar) };
+  const auto = s(r => r.auto), anteil = s(r => r.anteil), abzug = s(r => r.abzug), tickets = s(r => r.tickets);
+  return { ...w, umsatz: w.uber + w.bolt + w.t40100 + w.mypos + w.pauschal, offen: offen.reduce((a, z) => a + z.betrag, 0), bar: s(r => r.uberBar + r.boltBar + r.pauschalBar), auto, anteil, abzug, tickets, firma: auto + anteil + abzug - tickets, ergebnis: s(r => r.auszahlung) };
+}
+if (typeof module !== 'undefined') module.exports = { abrFirma, abrRechne, abrVerteile, abrQuellen, abrFold, abrAutos };
 
 const abrEur = c => reportMoney(c), abrMinus = c => (c > 0 ? '− ' : '') + abrEur(c), abrPlus = c => (c > 0 ? '+ ' : '') + abrEur(c);
 const reportZahl = c => (c / 100).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[\s\u00a0\u202f]/g, '.').replace('-', '−');
@@ -124,7 +131,7 @@ async function abrView(box, week, data) {
       <section class="card"><div class="grid2"><div class="stat">Du zahlst aus<b>${abrEur(summe(r => Math.max(r.auszahlung, 0)))}</b></div><div class="stat">Fahrer zahlen dir<b>${abrEur(summe(r => Math.max(-r.auszahlung, 0)))}</b></div></div>
         <div class="line" style="margin-top:12px"><span>Autopauschalen</span><b>${abrEur(summe(r => r.auto))}</b></div><div class="line"><span>Dein Anteil in Prozent</span><b>${abrEur(summe(r => r.anteil))}</b></div></section>
       ${L.length ? tabelle(L) : '<div class="card empty">Keine Fahrerdaten für diese Woche</div>'}
-      ${L.length ? '<button class="btn block" id="abr-pdf" style="margin-bottom:12px">PDF als Tabelle</button>' : ''}
+      ${L.length ? '<button class="btn pri block" id="abr-pdf-firma" style="margin-bottom:8px">PDF ganze Firma</button><button class="btn block" id="abr-pdf" style="margin-bottom:12px">PDF als Tabelle</button>' : ''}
       ${A.zeilen.some(z => !offen.includes(z)) ? `<details class="card"><summary>Zuordnung ansehen oder ändern</summary><p class="s">Uber und Bolt laufen über den Namen, 40100 und myPOS über das Auto und deine Zuteilung in dieser Woche.</p>${A.zeilen.filter(z => !offen.includes(z)).map(wahl).join('')}</details>` : ''}`;
     $$('[data-abr]', box).forEach(b => b.onclick = () => detail(b.dataset.abr));
     $$('[data-z]', box).forEach(s => s.onchange = () => {
@@ -133,6 +140,7 @@ async function abrView(box, week, data) {
       const alt = z.driver || ''; umfang(`${ABR_QUELLE[z.quelle]} ${z.label}`, `Gehört zu ${drvName(s.value)}.`, konto, async immer => { await setzen(z.quelle, z.name, s.value, immer); await neu(); closeModal(); }, () => { s.value = alt; closeModal(); });
     });
     const p = $('#abr-pdf', box); if (p) p.onclick = () => abrPdf(week, L, p, true, fehlt());
+    const pf = $('#abr-pdf-firma', box); if (pf) pf.onclick = () => abrPdf(week, L, pf, true, fehlt(), A.zeilen.filter(z => !z.driver));
   }
 
   const setzen = async (quelle, name, driver, immer) => { if (immer) await loesen(quelle, name); await abrRpc('abr_zuordnen', { p_quelle: quelle, p_name: name, p_week: immer ? null : week, p_driver: driver }); };
@@ -237,12 +245,29 @@ function abrPdfTabelle(week, L, fehlt) {
       { text: hinweise.join('\n'), fontSize: 9, color: '#495461' }],
     footer: (p, c) => ({ text: period + '   |   ' + p + ' / ' + c, alignment: 'right', fontSize: 8, color: '#52616d', margin: [0, 8, 32, 0] }) };
 }
-async function abrPdf(week, liste, b, alsTabelle, fehlt) {
+// Ganze Firma: Summen oben, darunter dieselbe Tabelle mit allen Fahrern
+function abrPdfFirma(week, L, fehlt, offen) {
+  const doc = abrPdfTabelle(week, L, fehlt), w = abrFirma(L.map(x => x.r), offen), fuss = { bold: true, fillColor: '#fff1bc' };
+  const linien = { hLineWidth: () => .5, vLineWidth: () => 0, hLineColor: () => '#d5dadd', paddingTop: () => 3, paddingBottom: () => 3, paddingLeft: () => 6, paddingRight: () => 6 };
+  const block = (titel, zeilen) => ({ stack: [{ text: titel, bold: true, fontSize: 11, margin: [0, 0, 0, 3] }, { table: { widths: ['*', 'auto'], body: zeilen.filter(Boolean).map(([t, v, s]) => [{ text: t, ...(s ? fuss : {}) }, { text: v, alignment: 'right', noWrap: true, ...(s ? fuss : {}) }]) }, layout: linien }] });
+  const minus = c => abrMinus(c).replace(/^-/, '−');
+  doc.defaultStyle.fontSize = 9.5; doc.info.title = doc.info.title.replace('Fahrerabrechnung', 'Firmenabrechnung'); doc.content[1].text = 'Firmenabrechnung'; doc.content[2].text += `, ${L.length} Fahrer`;
+  doc.content[3].layout = { ...doc.content[3].layout, paddingTop: () => 3.5, paddingBottom: () => 3.5 };
+  doc.content.splice(3, 0, { columnGap: 20, margin: [0, 0, 0, 12], columns: [
+    block('Umsatz der Firma', [['Uber', abrEur(w.uber)], ['Bolt', abrEur(w.bolt)], ['Taxi 40100', abrEur(w.t40100)], ['myPOS', abrEur(w.mypos)], w.pauschal && ['Pauschalfahrten', abrEur(w.pauschal)], ['Umsatz gesamt', abrEur(w.umsatz), 1]]),
+    block('Geld an die Fahrer', [['Umsatz gesamt', abrEur(w.umsatz)], w.offen && ['Noch keinem Fahrer zugeordnet', minus(w.offen)], ['Bargeld, das die Fahrer schon haben', minus(w.bar)], w.tickets && ['Flughafen-Tickets', abrPlus(w.tickets)], w.abzug && ['Abzüge', minus(w.abzug)], ['Autopauschalen', minus(w.auto)], ['Prozent-Anteil', minus(w.anteil)], ['Noch an die Fahrer', abrEur(w.ergebnis), 1]]),
+    block('Das bleibt der Firma', [['Autopauschalen', abrEur(w.auto)], ['Prozent-Anteil', abrEur(w.anteil)], w.abzug && ['Abzüge', abrEur(w.abzug)], w.tickets && ['Flughafen-Tickets', minus(w.tickets)], ['Bleibt der Firma', abrEur(w.firma), 1]])] });
+  doc.content[doc.content.length - 1].text += `\nUber und Bolt sind nach Abzug der Provision, 40100 ist nur Karte und Rechnung. Erstattungen von Uber, zum Beispiel die Flughafengebühr, sind beim Bargeld gegengerechnet.${w.offen ? ` ${abrEur(w.offen)} gehören noch keinem Fahrer und sind bei „Bleibt der Firma“ nicht dabei.` : ''}\n„Bleibt der Firma“ ist vor Kosten wie Auto, Sprit, Versicherung und Steuer.`;
+  doc.content[doc.content.length - 1].fontSize = 8;
+  return doc;
+}
+// offen gesetzt: ganze Firma
+async function abrPdf(week, liste, b, alsTabelle, fehlt, offen) {
   const t = b.textContent; b.disabled = true; b.textContent = 'PDF wird erstellt …';
   try {
     await loadReportPdfLibraries();
-    const blob = await new Promise(ok => window.pdfMake.createPdf(alsTabelle ? abrPdfTabelle(week, liste, fehlt) : abrPdfDoc(week, liste)).getBlob(ok));
-    const name = (alsTabelle ? 'alle' : liste[0].f.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-')), file = new File([blob], `Fahrerabrechnung_${name}_${week}.pdf`, { type: 'application/pdf' });
+    const blob = await new Promise(ok => window.pdfMake.createPdf(offen ? abrPdfFirma(week, liste, fehlt, offen) : alsTabelle ? abrPdfTabelle(week, liste, fehlt) : abrPdfDoc(week, liste)).getBlob(ok));
+    const name = (alsTabelle ? 'alle' : liste[0].f.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-')), file = new File([blob], `${offen ? 'Firmenabrechnung' : 'Fahrerabrechnung_' + name}_${week}.pdf`, { type: 'application/pdf' });
     await pdfZeigen(file);
   } catch { toast('PDF konnte nicht erstellt werden'); }
   if (b.isConnected) { b.disabled = false; b.textContent = t; }
