@@ -1,5 +1,5 @@
 // Taxi 40100: Kartenzahlungen/App und Rechnungsfahrten einer Woche direkt aus dem Unternehmerportal,
-// pro Fahrzeug summiert. Login mit Loginname/Losungswort aus dem Supabase Vault.
+// pro Fahrzeug summiert, dazu je Fahrzeug nach Fahrernummer aufgeteilt (nr "" = kein Fahrer angemeldet). Login mit Loginname/Losungswort aus dem Supabase Vault.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { DOMParser } from "jsr:@b-fuze/deno-dom";
 
@@ -164,14 +164,14 @@ async function fetchKind(p: Portal, kind: Kind, presets: [string, string][], wee
   const def = LISTS[kind];
   const end = addDays(week, 7);
   const seen = new Set<string>();
-  const out: { fahrzeug: string; cents: number }[] = [];
+  const out: { fahrzeug: string; nr: string; cents: number }[] = [];
   const skipped: Record<string, number> = {};
   for (const zb of presets) {
     const r = await p.post(def.path, listForm(p, kind, zb));
     const t = parseTable(r.text);
     if (r.status >= 400 || (!t.head.length && /login|losungswort/i.test(r.text))) throw new Error("session");
     if (t.fehler) throw new Error("portal: " + t.fehler.slice(0, 120));
-    const cF = colOf(t.head, "Fahrzeug"), cT = colOf(t.head, def.time), cI = colOf(t.head, def.id), cS = colOf(t.head, "Status"), cB = colOf(t.head, "Betrag");
+    const cF = colOf(t.head, "Fahrzeug"), cT = colOf(t.head, def.time), cI = colOf(t.head, def.id), cS = colOf(t.head, "Status"), cB = colOf(t.head, "Betrag"), cN = t.head.includes("Fahrer") ? "Fahrer" : colOf(t.head, "Fahrernummer");
     for (const row of t.rows) {
       const day = deDate(row[cT] || "");
       if (!day || day < week || day >= end) continue;
@@ -180,7 +180,7 @@ async function fetchKind(p: Portal, kind: Kind, presets: [string, string][], wee
       const status = row[cS] || "";
       const amount = cents(row[cB]);
       if (!def.ok.includes(status) || amount === null || !row[cF]) { skipped[status || "?"] = (skipped[status || "?"] || 0) + 1; continue; }
-      out.push({ fahrzeug: row[cF], cents: amount });
+      out.push({ fahrzeug: row[cF], nr: (row[cN] || "").replace(/\D/g, "").replace(/^0+$/, ""), cents: amount });
     }
   }
   return { out, skipped };
@@ -199,8 +199,11 @@ async function loadWeek(week: string) {
     for (const kind of ["card", "invoice"] as Kind[]) {
       const { out, skipped } = await fetchKind(p, kind, presets, week);
       for (const r of out) {
-        const v = vehicles.get(r.fahrzeug) || { name: r.fahrzeug, counts: { card: 0, invoice: 0 }, values: { card: 0, invoice: 0 } };
-        v.counts[kind]++; v.values[kind] += r.cents; vehicles.set(r.fahrzeug, v);
+        const v = vehicles.get(r.fahrzeug) || { name: r.fahrzeug, counts: { card: 0, invoice: 0 }, values: { card: 0, invoice: 0 }, fahrer: [] };
+        let f = v.fahrer.find((x: any) => x.nr === r.nr);
+        if (!f) v.fahrer.push(f = { nr: r.nr, counts: { card: 0, invoice: 0 }, values: { card: 0, invoice: 0 } });
+        for (const x of [v, f]) { x.counts[kind]++; x.values[kind] += r.cents; }
+        vehicles.set(r.fahrzeug, v);
       }
       const sk = Object.entries(skipped).map(([s, n]) => `${n}× ${s}`).join(", ");
       if (sk) notes.push((kind === "card" ? "Karten/App" : "Rechnungsfahrten") + " nicht gezählt: " + sk);
