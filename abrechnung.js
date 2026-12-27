@@ -14,8 +14,7 @@ function reportMoney(value) {
   return Number.isSafeInteger(value) ? money(value / 100) : '–';
 }
 
-// nrName: Fahrernummer von Taxi 40100 -> Name, leer wenn noch nicht zugeordnet
-function reportTables(sources, nrName = () => '') {
+function reportTables(sources) {
   function total(rows, read) {
     const values = rows.map(read);
     return values.every(Number.isSafeInteger) ? values.reduce((a, b) => a + b, 0) : null;
@@ -45,18 +44,6 @@ function reportTables(sources, nrName = () => '') {
       rows: (source?.rows || []).map(r => [r.name, ...columns.map(([,read,m]) => format(read(r), m))]),
       sum: source && ['Summe', ...columns.map(([,read,m]) => format(total(source.rows, read), m))],
       note: !source ? 'Kein Bericht für diese Woche.' : source.partial ? 'Teilbericht.' : '' });
-  }
-  const nummern = new Map();
-  for (const r of sources['40100']?.rows || []) for (const f of r.fahrer || []) {
-    const name = f.nr ? nrName(f.nr) || 'Nr. ' + f.nr : 'Ohne Fahrernummer', z = nummern.get(name) || { name, ohne: !f.nr, autos: new Set(), n: [0, 0], c: [0, 0] };
-    z.autos.add(r.name); ['card', 'invoice'].forEach((k, i) => { z.n[i] += f.counts[k]; z.c[i] += f.values[k]; }); nummern.set(name, z);
-  }
-  if ([...nummern.values()].some(z => !z.ohne)) {
-    const L = [...nummern.values()].sort((a, b) => a.ohne - b.ohne || a.name.localeCompare(b.name, 'de')), zeile = (n, c) => [String(n[0]), reportMoney(c[0]), String(n[1]), reportMoney(c[1]), reportMoney(c[0] + c[1])], sum = (k, i) => L.reduce((a, z) => a + z[k][i], 0);
-    tables.push({ title: 'Taxi 40100 nach Fahrer', headers: ['Fahrer', 'Fahrzeug', 'Karte / App · Anzahl', 'Karte / App', 'Rechnung · Anzahl', 'Rechnung', 'Gesamt'],
-      rows: L.map(z => [z.name, [...z.autos].join(', '), ...zeile(z.n, z.c)]), sum: ['Summe', '', ...zeile([sum('n', 0), sum('n', 1)], [sum('c', 0), sum('c', 1)])],
-      note: 'Ohne Fahrernummer: 40100 hat bei diesen Fahrten keinen Fahrer geliefert (alle Fahrten bis 21.12.2026).' });
-    tables.splice(tables.findIndex(t => t.title === 'Taxi 40100 nach Fahrzeug') + 1, 0, tables.pop());
   }
   const people = new Map();
   for (const id of ['uber','bolt']) {
@@ -256,10 +243,10 @@ async function viewAbrechnung(main) {
       take('40100', 'Taxi 40100', taxi, taxiSource, ['no_login', 'too_old'], e => e === 'login' ? ZUGANG : '');
       take('mypos', 'myPOS', mypos, myposSource, ['MYPOS_CREDENTIALS_NOT_CONNECTED', 'MYPOS_MERCHANT_NOT_CONNECTED', 'MYPOS_IDS_MISSING'], e => /AUTH/.test(e) ? ZUGANG : '');
       if (!Object.keys(data.sources).length && data.notices.length) throw Error();
-      let tables = reportTables(data.sources);
+      const tables = reportTables(data.sources);
       const banner = [liveStand(data)].filter(Boolean);
       result.innerHTML = (banner.length || data.notices.length ? '<section class="card">' + banner.map(b => '<strong>'+esc(b)+'</strong>').join('') + data.notices.map(n=>'<p class="s">'+esc(n)+'</p>').join('')+'</section>' : '') +
-        '<div class="chips" id="report-mode"><button class="chip" data-mode="fahrer">Fahrerabrechnung</button><button class="chip" data-mode="woche">Wochenbericht</button></div><div id="report-drivers"></div><div id="report-week"><div id="report-tables">' + tables.map(reportTableHtml).join('') + '</div>' +
+        '<div class="chips" id="report-mode"><button class="chip" data-mode="fahrer">Fahrerabrechnung</button><button class="chip" data-mode="woche">Wochenbericht</button></div><div id="report-drivers"></div><div id="report-week">' + tables.map(reportTableHtml).join('') +
         '<details class="card"><summary>Quellen und Prüfvermerke</summary>' + reportSources.map(({id,label}) => {
           const s = data.sources[id];
           return '<p><b>'+label+'</b> · '+esc(s?.source || 'Kein Bericht')+'<br>'+esc(s?.note || '')+'</p>';
@@ -272,9 +259,7 @@ async function viewAbrechnung(main) {
       };
       $('#report-mode', result).onclick = e => { const b = e.target.closest('[data-mode]'); if (b) mode(b.dataset.mode); };
       mode(S.reportMode || 'fahrer');
-      abrView($('#report-drivers', result), week, data, nrName => {
-        const box = $('#report-tables', result); tables = reportTables(data.sources, nrName); if (box) box.innerHTML = tables.map(reportTableHtml).join('');
-      });
+      abrView($('#report-drivers', result), week, data);
       button.disabled = false;
       button.onclick = async () => {
         button.disabled = true;
