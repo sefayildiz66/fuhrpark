@@ -55,7 +55,7 @@ function reportTables(sources, nrName = () => '') {
     const L = [...nummern.values()].sort((a, b) => a.ohne - b.ohne || a.name.localeCompare(b.name, 'de')), zeile = (n, c) => [String(n[0]), reportMoney(c[0]), String(n[1]), reportMoney(c[1]), reportMoney(c[0] + c[1])], sum = (k, i) => L.reduce((a, z) => a + z[k][i], 0);
     tables.push({ title: 'Taxi 40100 nach Fahrer', headers: ['Fahrer', 'Fahrzeug', 'Karte / App · Anzahl', 'Karte / App', 'Rechnung · Anzahl', 'Rechnung', 'Gesamt'],
       rows: L.map(z => [z.name, [...z.autos].join(', '), ...zeile(z.n, z.c)]), sum: ['Summe', '', ...zeile([sum('n', 0), sum('n', 1)], [sum('c', 0), sum('c', 1)])],
-      note: 'Ohne Fahrernummer: Bei diesen Fahrten war am Gerät kein Fahrer angemeldet.' });
+      note: 'Ohne Fahrernummer: 40100 hat bei diesen Fahrten keinen Fahrer geliefert (alle Fahrten bis 21.12.2026).' });
     tables.splice(tables.findIndex(t => t.title === 'Taxi 40100 nach Fahrzeug') + 1, 0, tables.pop());
   }
   const people = new Map();

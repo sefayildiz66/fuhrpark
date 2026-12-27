@@ -38,7 +38,7 @@ function abrTaxiFahrer(rows, plate) {
   const nr = new Map(), ohne = [];
   for (const r of rows) for (const f of r.fahrer || [{ nr: '', values: r.values }]) {
     const wert = (f.values.card || 0) + (f.values.invoice || 0), auto = plate(r.name);
-    if (!f.nr) { ohne.push({ name: r.name + ' ohne Fahrernummer', label: auto + ' ohne Fahrernummer', wert, grund: 'kein Fahrer angemeldet' }); continue; }
+    if (!f.nr) { ohne.push({ name: r.name + ' ohne Fahrernummer', label: auto + ' ohne Fahrernummer', wert, grund: '40100 hat keinen Fahrer geliefert' }); continue; }
     const z = nr.get(f.nr) || { name: abrNr(f.nr), nr: f.nr, wert: 0, autos: [], grund: 'Fahrernummer noch keinem Fahrer zugeordnet' };
     z.wert += wert; z.autos.push(auto); z.label = `${z.autos.join(', ')} (Nr. ${f.nr})`; nr.set(f.nr, z);
   }

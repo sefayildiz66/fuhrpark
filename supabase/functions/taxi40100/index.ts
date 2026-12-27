@@ -1,5 +1,5 @@
 // Taxi 40100: Kartenzahlungen/App und Rechnungsfahrten einer Woche direkt aus dem Unternehmerportal,
-// pro Fahrzeug summiert, dazu je Fahrzeug nach Fahrernummer aufgeteilt (nr "" = kein Fahrer angemeldet). Login mit Loginname/Losungswort aus dem Supabase Vault.
+// pro Fahrzeug summiert, dazu je Fahrzeug nach Fahrernummer aufgeteilt (nr "" = vom Portal nicht geliefert, alle Fahrten bis 21.12.2026). Login mit Loginname/Losungswort aus dem Supabase Vault.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { DOMParser } from "jsr:@b-fuze/deno-dom";
 
@@ -247,7 +247,7 @@ Deno.serve(async (req) => {
           const cT = colOf(t.head, LISTS[kind].time);
           const days = t.rows.map((x) => deDate(x[cT] || "")).filter(Boolean).sort();
           res["zb" + v] = { status: r.status, len: r.text.length, head: t.head, rows: t.rows.length, from: days[0], to: days[days.length - 1], fehler: t.fehler,
-            sample: body.sample ? t.rows.slice(0, 2) : undefined, raw: body.raw ? r.text.slice(0, 1500) : undefined };
+            sample: body.sample ? t.rows.slice(0, typeof body.sample === "number" ? body.sample : 2) : undefined, raw: body.raw ? r.text.slice(0, 1500) : undefined };
         }
       }
       if (body.rawLogin) res.loginRaw = "(nicht ausgegeben)";
