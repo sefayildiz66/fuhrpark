@@ -171,6 +171,7 @@ function viewPin(msg) {
 
 // ---------- Hauptansicht ----------
 function viewMain() {
+  if (window.ZielNeu) return ZielNeu.main();
   $('#app').innerHTML = `<div class="top"><div class="brand">${CFG.brand}</div><div class="who">${esc(NAME)}</div></div>
     <div id="sound">🔈 Tippe einmal auf den Bildschirm, damit der Ton funktioniert</div>
     <div class="state"><span class="pill" id="pill"><span class="dot"></span><img id="plogo" class="logo xs" alt="" hidden><span id="ptx">Verbinde…</span></span><span class="who" id="upd"></span></div>
@@ -279,6 +280,7 @@ function renderBoltCard(o) {
 }
 
 function renderAll() {
+  if (window.ZielNeu) return ZielNeu.render();
   const pill = $('#pill'); if (!pill) return;
   const d = lastData || {};
   const u = lastUber;
