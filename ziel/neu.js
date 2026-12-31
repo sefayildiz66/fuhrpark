@@ -62,8 +62,13 @@ const deck = x => `<div class="nums">${x.nums.map(([a, b]) => `<span>${esc(a)}<b
   ${x.drop && x.s[0] !== 'req' ? `<div class="go"><a href="${esc(mapUrl(x.drop))}">${t('apple')}</a><a href="${esc(gmapUrl(x.drop))}">Google Maps</a></div>` : ''}`;
 
 // ---------- Kennzeichen ----------
+// Reihenfolge: Auto der laufenden Uber-Fahrt, Bolt/Zuteilung (ziel_auto), sonst das letzte Uber-Auto dieser Schicht (12 Stunden)
+const uKey = () => CFG.prefix + '_uberauto';
+function uberPlate(p) { try { if (p) localStorage.setItem(uKey(), JSON.stringify([TOKEN, p, Date.now()])); else { const [a, b, c] = JSON.parse(localStorage.getItem(uKey()) || '[]'); return a === TOKEN && Date.now() - c < 432e5 ? b : ''; } } catch {} return ''; }
+let live = '';
 function paintPlate() {
-  const m = String(plate).toUpperCase().replace(/[\s-]+/g, '').match(/^([A-ZÄÖÜ]{1,2})(\d.*?)(TX)?$/), p = m ? [m[1], m[2], m[3]].filter(Boolean).join(' ') : plate;
+  const plate0 = live || plate || uberPlate();
+  const m = String(plate0).toUpperCase().replace(/[\s-]+/g, '').match(/^([A-ZÄÖÜ]{1,2})(\d.*?)(TX)?$/), p = m ? [m[1], m[2], m[3]].filter(Boolean).join(' ') : plate0;
   const e = $('#kz'); if (!e) return;
   e.hidden = !p; e.lastElementChild.textContent = p; plateTx = p; measure();
 }
@@ -134,6 +139,8 @@ function main() {
 function render() {
   if (!$('#hero')) return;
   loadPlate(); loadUmsatz();
+  const up = String(lastUber?.plate || '').trim();
+  if (up !== live) { live = up; if (up) uberPlate(up); paintPlate(); }
   $('#upd').textContent = t('stand') + ' ' + new Date().toLocaleTimeString('de-AT');
   const d = lastData || {}, list = trips(d, lastUber), x = list[0], o = d.order;
   let pill, dest, town, lamp = false;
