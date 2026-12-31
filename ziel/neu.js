@@ -9,6 +9,7 @@ const T = { // [Deutsch, Türkisch, Englisch]
   ready: ['Bereit für den nächsten Auftrag', 'Sıradaki işe hazır', 'Ready for the next ride'], none: ['Kein aktiver Auftrag', 'Aktif iş yok', 'No active ride'], soon: ['Das Ziel erscheint hier sofort', 'Varış adresi hemen burada çıkar', 'The destination appears here right away'], boss: ['Bitte dem Chef Bescheid geben', 'Lütfen patrona haber ver', 'Please tell your boss'],
   nodest: ['Kunde hat kein Ziel angegeben', 'Müşteri varış adresi girmedi', 'No destination given'], noaddr: ['Adresse unbekannt', 'Adres bilinmiyor', 'Address unknown'],
   price: ['Preis', 'Ücret', 'Fare'], dist: ['Strecke', 'Mesafe', 'Distance'], air: ['Luftlinie', 'Kuş uçuşu', 'Straight line'], pick: ['Abholung', 'Alış', 'Pickup'], via: ['Zwischenstopp', 'Ara durak', 'Stop'], cat: ['Kategorie', 'Kategori', 'Category'], apple: ['Apple Karten', 'Apple Harita', 'Apple Maps'],
+  week: ['Diese Woche', 'Bu hafta', 'This week'], from: ['Woche ab', 'Hafta başı', 'Week of'], net: ['netto', 'net', 'net'], last: ['Letzte Wochen', 'Son haftalar', 'Recent weeks'], cash: ['Netto-Umsatz inklusive Bargeld', 'Nakit dahil net ciro', 'Net revenue including cash'], newer: ['wird gerade aktualisiert', 'güncelleniyor', 'updating'], nomon: ['Noch kein Umsatz gefunden. Stimmt das nicht, gib bitte dem Chef Bescheid.', 'Henüz ciro bulunamadı. Yanlışsa lütfen patrona haber ver.', 'No revenue found yet. If that is wrong, please tell your boss.'],
   cancel: ['Letzter Bolt-Auftrag wurde storniert oder nicht angenommen.', 'Son Bolt işi iptal edildi veya kabul edilmedi.', 'The last Bolt job was cancelled or not accepted.'],
   uauth: ['Uber-Verbindung abgelaufen, Uber-Ziele fehlen. Bitte dem Chef Bescheid geben.', 'Uber bağlantısı sona erdi, Uber adresleri görünmüyor. Lütfen patrona haber ver.', 'Uber connection expired. Please tell your boss.'], udown: ['Uber antwortet gerade nicht, Uber-Ziele kommen gleich wieder.', 'Uber şu an cevap vermiyor, birazdan döner.', 'Uber is not responding right now.'],
   sound: ['Tippe einmal auf den Bildschirm, damit der Ton funktioniert', 'Sesin çalışması için ekrana bir kez dokun', 'Tap the screen once to enable sound'], out: ['Abmelden', 'Çıkış', 'Log out'], stand: ['Stand', 'Güncel', 'Updated'], awake: ['Bildschirm bleibt an, solange die App offen ist', 'Uygulama açıkken ekran açık kalır', 'Screen stays on while the app is open']
@@ -77,6 +78,43 @@ async function loadPlate() {
   } catch {}
 }
 
+// ---------- Wochenumsatz (nur YILDIZ) ----------
+const N = 56, eur = (c, d = 2) => new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR', minimumFractionDigits: d, maximumFractionDigits: d }).format(c / 100);
+const dm = w => w.slice(8, 10) + '.' + w.slice(5, 7) + '.', uhr = x => new Date(x).toLocaleString('de-AT', { ...(Date.now() - new Date(x) > 72e6 ? { day: '2-digit', month: '2-digit' } : {}), hour: '2-digit', minute: '2-digit' });
+let U = null, uAt = 0, uTok = null, uSel = '', uShown = 0, uRaf = 0, uBusy = false;
+const pt = (i, r) => { const a = (-210 + 240 * i / N) * Math.PI / 180; return [186 + r * Math.cos(a), 182 + r * Math.sin(a)]; };
+async function loadUmsatz(force) {
+  if (CFG.firm || !TOKEN) return;
+  if (uTok !== TOKEN) { U = null; uTok = TOKEN; uAt = 0; uSel = ''; uShown = 0; }
+  if (uBusy || (!force && Date.now() - uAt < 300000)) return;
+  uAt = Date.now(); uBusy = true; const tok = TOKEN;
+  try {
+    const r = await fetch(RPC.replace(/ziel_poll$/, 'ziel_umsatz'), { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: KEY }, body: JSON.stringify({ p_token: tok }) });
+    const j = r.ok ? await r.json() : null;
+    if (j?.wochen?.length && tok === TOKEN) { U = j; paintUmsatz(); if (j.laedt) setTimeout(() => { if (tok === TOKEN && !document.hidden) loadUmsatz(true); }, 20000); }
+  } catch {} finally { uBusy = false; }
+}
+function paintUmsatz() {
+  const box = $('#umsatz'); if (!box || !U) return;
+  const W = U.wochen, sum = w => w.uber + w.bolt, now = W[W.length - 1], w = W.find(x => x.week === uSel) || now, top = Math.max(...W.map(sum), 1), max = Math.max(1, Math.ceil(top / 150000)) * 150000;
+  $('#hero').classList.add('mitumsatz'); box.hidden = false;
+  if (!W.some(sum)) { box.innerHTML = `<div class="note glass">${t('nomon')}</div>`; return; }
+  const st = [['Uber', U.uber_stand], ['Bolt', U.bolt_stand]].filter(x => x[1]).map(([a, b]) => `${a} ${uhr(b)}`).join(', ');
+  box.innerHTML = `<div class="tacho"><svg viewBox="0 0 372 330" aria-hidden="true">${Array.from({ length: N + 1 }, (_, i) => { const [a, b] = pt(i, 148), [c, d] = pt(i, 172); return `<line x1="${a.toFixed(1)}" y1="${b.toFixed(1)}" x2="${c.toFixed(1)}" y2="${d.toFixed(1)}"/>`; }).join('')}${[0, 1, 2, 3].map(k => { const e = k % 3 === 0, [x, y] = pt(k / 3 * N, e ? 150 : 122); return `<text x="${(e ? x + (k ? -14 : 14) : x).toFixed(1)}" y="${(y + (e ? 26 : 4)).toFixed(1)}">${max / 300 * k}</text>`; }).join('')}</svg>
+      <div class="tmid"><h2>${w === now ? t('week') : t('from') + ' ' + dm(w.week)}</h2><div class="tsum" id="usum"></div></div>
+      <div class="chips"><span class="glass"><i></i>Uber ${eur(w.uber, 0)}</span><span class="glass b"><i></i>Bolt ${eur(w.bolt, 0)}</span></div>
+      <p class="tnote">${t('cash')}${w === now && st ? `<br>${t('stand')}: ${st}${U.laedt ? ', ' + t('newer') : ''}` : ''}</p></div>
+    ${W.length > 1 ? `<div class="deck glass"><h2>${t('last')}</h2><div class="wk">${W.map(x => `<button data-w="${x.week}" aria-pressed="${x === w}" aria-label="${t('from')} ${dm(x.week)}: ${eur(sum(x))}"><i style="height:${Math.max(3, sum(x) / top * 88).toFixed(0)}px"></i>${dm(x.week)}</button>`).join('')}</div></div>` : ''}`;
+  box.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { uSel = b.dataset.w; paintUmsatz(); });
+  const L = box.querySelectorAll('.tacho line'), el = $('#usum'), ziel = sum(w);
+  const set = v => { el.textContent = eur(v); const an = Math.round(Math.max(0, v) / max * (N + 1)), ub = Math.round(Math.max(0, Math.min(v, w.uber)) / max * (N + 1)); L.forEach((l, i) => l.setAttribute('class', i >= an ? '' : i < ub ? 'u' : 'b')); };
+  cancelAnimationFrame(uRaf);
+  if (uShown === ziel || matchMedia('(prefers-reduced-motion:reduce)').matches) { uShown = ziel; return set(ziel); }
+  const a = uShown, t0 = performance.now(); set(a);
+  const f = n => { if (!el.isConnected) return; const x = Math.max(0, Math.min(1, (n - t0) / 1000)), e = 1 - (1 - x) ** 3; uShown = x < 1 ? Math.round(a + (ziel - a) * e) : ziel; set(uShown); if (x < 1) uRaf = requestAnimationFrame(f); };
+  uRaf = requestAnimationFrame(f);
+}
+
 // ---------- Ansicht ----------
 function main() {
   shownKey = '';
@@ -85,16 +123,17 @@ function main() {
       <select id="lang" class="glass" aria-label="Sprache">${['DE', 'TR', 'EN'].map((x, i) => `<option ${i === L ? 'selected' : ''}>${x}</option>`).join('')}</select><button id="lo" class="glass">${t('out')}</button></header>
     <div class="hero" id="hero"><canvas id="cv" aria-hidden="true"></canvas>
       <div class="txt" id="txt"><div id="sound">${t('sound')}</div><div class="npill glass" id="pill"><span class="src" id="src" hidden></span><span id="ptx" aria-live="polite">${t('load')}</span></div><h1 id="dest"></h1><div class="town" id="town"></div></div></div>
-    <div id="body"></div><div class="nfoot"><span id="upd"></span><span>${t('awake')}</span></div>`;
+    <div id="body"></div><section id="umsatz" hidden></section><div class="nfoot"><span id="upd"></span><span>${t('awake')}</span></div>`;
   $('#lang').onchange = e => { L = e.target.selectedIndex; try { localStorage.setItem('ziel_lang', L); } catch {} main(); renderAll(); };
   $('#lo').onclick = async () => { if (!confirm(t('out') + '?')) return; try { await call('logout', { token: TOKEN }); } catch {} TOKEN = null; store.set(CFG.prefix + '_token', null); viewPin(); };
   city = window.Stadt?.($('#cv')) || null; if (!city) $('#cv').hidden = true; // ohne 3D bleibt der ruhige Farbverlauf
   if (plateTok === TOKEN) paintPlate();
+  if (uTok === TOKEN) paintUmsatz();
   sized?.disconnect(); sized = new ResizeObserver(measure); sized.observe($('#txt'));
 }
 function render() {
   if (!$('#hero')) return;
-  loadPlate();
+  loadPlate(); loadUmsatz();
   $('#upd').textContent = t('stand') + ' ' + new Date().toLocaleTimeString('de-AT');
   const d = lastData || {}, list = trips(d, lastUber), x = list[0], o = d.order;
   let pill, dest, town, lamp = false;

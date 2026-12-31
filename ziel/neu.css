@@ -38,6 +38,18 @@ body{padding:0;overflow-x:hidden}.wrap{max-width:560px}
 .way{margin-top:9px;color:var(--mut);font-size:16px}.way b{color:#fff;font-weight:600}
 .go{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:13px}
 .go a{display:grid;place-items:center;min-height:52px;border-radius:16px;font-weight:700;text-decoration:none;color:#2b1038;background:var(--sun);box-shadow:0 6px 26px #ff4f7855}.go a+a{background:#ffffff1f;color:#fff;box-shadow:none}
+.hero.wartet.mitumsatz{height:clamp(470px,60vh,560px)}
+.tacho{position:relative;padding:30px 18px 0;text-align:center}
+.tacho svg{display:block;width:100%;max-width:372px;margin:0 auto}
+.tacho line{stroke:#ffffff24;stroke-width:5;stroke-linecap:round}.tacho line.u{stroke:#fff}.tacho line.b{stroke:#34d186}
+.tacho text{fill:var(--mut);font:600 13px Barlow,sans-serif;text-anchor:middle}
+.tmid{position:absolute;left:0;right:0;top:168px;pointer-events:none}.tmid h2{font-size:19px;color:var(--mut);font-weight:600;margin:0}
+.tsum{font-size:clamp(40px,12.5vw,50px);line-height:1.1;font-weight:700;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.chips{display:flex;justify-content:center;gap:9px;margin-top:-34px;position:relative}.chips span{border-radius:99px;padding:8px 15px;font-weight:700;white-space:nowrap}.chips i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px;background:#fff}.chips .b i{background:#34d186;box-shadow:0 0 12px #34d186}
+.tnote{margin:12px 0 4px;color:var(--mut);font-size:14px}
+.deck h2{font-size:24px}.wk{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:9px;margin-top:12px}
+.wk button{display:flex;flex-direction:column;justify-content:flex-end;height:118px;font:500 14px Barlow,sans-serif;color:var(--mut);background:none;padding:0;gap:6px;text-align:center}
+.wk i{display:block;border-radius:11px;background:#ffffff24}.wk [aria-pressed=true]{color:#fff;font-weight:700}.wk [aria-pressed=true] i{background:var(--sun);box-shadow:0 0 26px #ff4f7888}
 .note{margin:12px 12px 0;border-radius:20px;padding:14px 16px}
 .nfoot{margin-top:auto;padding:18px 20px calc(14px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;gap:14px;color:var(--mut);font-size:13px}.nfoot span:first-child{white-space:nowrap}.nfoot span:last-child{text-align:right}.more .nums{margin-top:10px}
 :focus-visible{outline:3px solid var(--lamp);outline-offset:2px}
